@@ -1,4 +1,5 @@
 import type { MotifRow, PlmLayerResult, ProteinData, SequenceLayerResult, StructureLayerResult } from "../bio/types";
+import { I18N, type Lang } from "./i18n";
 
 function escapeCsvCell(val: string | number): string {
   const s = String(val);
@@ -40,67 +41,70 @@ export function buildSummaryRows(
   seqRes: SequenceLayerResult,
   structRes: StructureLayerResult,
   plmRes: PlmLayerResult | null,
+  lang: Lang = "cs",
 ): SummaryRow[] {
+  const t = I18N[lang];
+  const st = t.summaryText;
+  const pctSuffix = lang === "cs" ? " %" : "%";
+
   const rows: SummaryRow[] = [
     {
-      layer: "1. Sekvence (BLOSUM62)",
-      metric: "Globální sekvenční identita (vůči kratšímu)",
-      value: `${seqRes.globalIdentityMinlenPct.toFixed(1)} %`,
-      interpretation: "Klasická shoda celé délky řetězců",
+      layer: st.l1,
+      metric: st.m1,
+      value: `${seqRes.globalIdentityMinlenPct.toFixed(1)}${pctSuffix}`,
+      interpretation: st.i1,
     },
     {
-      layer: "1. Sekvence (BLOSUM62)",
-      metric: "Lokální sekvenční identita (Smith-Waterman)",
-      value: `${seqRes.localIdentityPct.toFixed(1)} % (A ${seqRes.localSpanA ? `${seqRes.localSpanA[0]}–${seqRes.localSpanA[1]}` : "—"}, B ${seqRes.localSpanB ? `${seqRes.localSpanB[0]}–${seqRes.localSpanB[1]}` : "—"})`,
-      interpretation: `Skóre ${seqRes.localScore.toFixed(1)}, podobnost ${seqRes.localSimilarityPct.toFixed(1)} %`,
+      layer: st.l1,
+      metric: st.m2,
+      value: `${seqRes.localIdentityPct.toFixed(1)}${pctSuffix} (A ${seqRes.localSpanA ? `${seqRes.localSpanA[0]}–${seqRes.localSpanA[1]}` : "—"}, B ${seqRes.localSpanB ? `${seqRes.localSpanB[0]}–${seqRes.localSpanB[1]}` : "—"})`,
+      interpretation: st.i2(seqRes.localScore, seqRes.localSimilarityPct),
     },
     {
-      layer: "1. Sekvence (FAO/WHO)",
-      metric: "Max. identita v 80-AA okně / nejdelší shoda",
-      value: `${seqRes.fao80.max80aaIdentityPct.toFixed(1)} % / ${seqRes.kmers.longestExactLen} AA`,
-      interpretation:
-        (seqRes.fao80.faoWho80aaPositive
-          ? "SPLŇUJE FAO/WHO (>=35 %)"
-          : "NESPLŇUJE FAO/WHO (<35 %)") + `; 6-AA shod: ${seqRes.kmers.exact6aaCount}`,
+      layer: st.l1fao,
+      metric: st.m3,
+      value: `${seqRes.fao80.max80aaIdentityPct.toFixed(1)}${pctSuffix} / ${seqRes.kmers.longestExactLen} AA`,
+      interpretation: st.i3(seqRes.fao80.faoWho80aaPositive, seqRes.kmers.exact6aaCount),
     },
     {
-      layer: "2. 3D Struktura (TM-align)",
-      metric: "TM-score (max / norm. A / norm. B)",
+      layer: st.l2,
+      metric: st.m4,
       value: `${structRes.tmMax.toFixed(3)} (${structRes.tmNormA.toFixed(3)} / ${structRes.tmNormB.toFixed(3)})`,
-      interpretation:
-        structRes.tmMax >= 0.5 ? "Stejný 3D záhyb (>= 0.5)" : "Odlišný globální 3D záhyb (< 0.5)",
+      interpretation: st.i4(structRes.tmMax >= 0.5),
     },
     {
-      layer: "2. 3D Struktura (TM-align)",
-      metric: "RMSD / zarovnaná délka / sekv. identita v 3D",
-      value: `${structRes.rmsdA.toFixed(2)} Å / ${structRes.alignedLen} AA / ${structRes.structSeqIdentityPct.toFixed(1)} %`,
-      interpretation: "Průměrná odchylka C-alfa atomů po překryvu",
+      layer: st.l2,
+      metric: st.m5,
+      value: `${structRes.rmsdA.toFixed(2)} Å / ${structRes.alignedLen} AA / ${structRes.structSeqIdentityPct.toFixed(1)}${pctSuffix}`,
+      interpretation: st.i5,
     },
   ];
 
   if (plmRes) {
     const kindLabel =
       plmRes.embeddingKind === "last_hidden_state"
-        ? `hidden state ${plmRes.embeddingDim}-dim`
-        : `ONNX MLM profil ${plmRes.embeddingDim}-dim`;
+        ? t.kindHidden(plmRes.embeddingDim)
+        : t.kindLogits(plmRes.embeddingDim);
+    const spanA = plmRes.plmSpanA ? `${plmRes.plmSpanA[0]}–${plmRes.plmSpanA[1]}` : "—";
+    const spanB = plmRes.plmSpanB ? `${plmRes.plmSpanB[0]}–${plmRes.plmSpanB[1]}` : "—";
     rows.push(
       {
-        layer: "3. pLM (ESM-2)",
-        metric: "Globální kosinová podobnost (mean-pooled)",
+        layer: st.l3,
+        metric: st.m6,
         value: `${plmRes.globalCosine.toFixed(3)}`,
         interpretation: `${plmRes.modelName} (${kindLabel}, ${plmRes.backend})`,
       },
       {
-        layer: "3. pLM (ESM-2 / EBA)",
-        metric: "Lokální pLM zarovnání (délka / EBA Z / kosinus)",
+        layer: st.l3eba,
+        metric: st.m7,
         value: `${plmRes.plmAlnLen} AA / Z=${plmRes.plmMeanEba.toFixed(2)} / cos=${plmRes.plmMeanCos.toFixed(3)}`,
-        interpretation: `Úsek A ${plmRes.plmSpanA ? `${plmRes.plmSpanA[0]}–${plmRes.plmSpanA[1]}` : "—"}, B ${plmRes.plmSpanB ? `${plmRes.plmSpanB[0]}–${plmRes.plmSpanB[1]}` : "—"} (sekv. identita ${plmRes.plmIdentPct.toFixed(1)} %)`,
+        interpretation: st.i7(spanA, spanB, plmRes.plmIdentPct),
       },
       {
-        layer: "Křížové srovnání",
-        metric: "Korelace pLM EBA Z-skóre vs. 3D blízkost",
+        layer: st.lCross,
+        metric: st.m8,
         value: Number.isNaN(plmRes.corrEbaStruct) ? "N/A" : `r = ${plmRes.corrEbaStruct.toFixed(3)}`,
-        interpretation: "Shoda jazykového modelu se skutečnou 3D geometrií",
+        interpretation: st.i8,
       },
     );
   }
@@ -108,38 +112,29 @@ export function buildSummaryRows(
   if (structRes.epitopeStats) {
     const es = structRes.epitopeStats;
     rows.push({
-      layer: "Epitopy Protein A",
-      metric: "3D RMSD epitopů / podíl do 3 Å",
-      value: `${Number.isNaN(es.epitopeRmsdA) ? "N/A" : `${es.epitopeRmsdA.toFixed(2)} Å`} / ${es.epitopeWithin3APct.toFixed(1)} %`,
-      interpretation: `Zarovnáno ${es.epitopeAlignedRes} z ${es.epitopeTotalRes} epitopových reziduí`,
+      layer: st.lEpi,
+      metric: st.m9,
+      value: `${Number.isNaN(es.epitopeRmsdA) ? "N/A" : `${es.epitopeRmsdA.toFixed(2)} Å`} / ${es.epitopeWithin3APct.toFixed(1)}${pctSuffix}`,
+      interpretation: st.i9(es.epitopeAlignedRes, es.epitopeTotalRes),
     });
   }
 
   return rows;
 }
 
-export function exportSummaryCsv(rows: SummaryRow[]): void {
-  const header = ["Vrstva", "Metrika", "Hodnota", "Interpretace"];
+export function exportSummaryCsv(rows: SummaryRow[], lang: Lang = "cs"): void {
+  const t = I18N[lang];
+  const header = [...t.summaryCols];
   const lines = [
     header.map(escapeCsvCell).join(","),
     ...rows.map((r) => [r.layer, r.metric, r.value, r.interpretation].map(escapeCsvCell).join(",")),
   ];
-  downloadText("\uFEFF" + lines.join("\n"), "souhrn_metrik.csv", "text/csv;charset=utf-8");
+  downloadText("\uFEFF" + lines.join("\n"), t.summaryCsvName, "text/csv;charset=utf-8");
 }
 
-export function exportMotifsCsv(motifs: MotifRow[]): void {
-  const header = [
-    "Pořadí",
-    "Úsek A",
-    "Sekvence A",
-    "Úsek B",
-    "Sekvence B",
-    "Prům. EBA Z-skóre",
-    "Prům. kosinová pod.",
-    "Sekv. identita (%)",
-    "Prům. 3D vzdálenost (Å)",
-    "Překryv s epitopem A",
-  ];
+export function exportMotifsCsv(motifs: MotifRow[], lang: Lang = "cs"): void {
+  const t = I18N[lang];
+  const header = [...t.motifsCsvCols];
   const lines = [
     header.map(escapeCsvCell).join(","),
     ...motifs.map((m) =>
@@ -159,40 +154,26 @@ export function exportMotifsCsv(motifs: MotifRow[]): void {
         .join(","),
     ),
   ];
-  downloadText("\uFEFF" + lines.join("\n"), "kandidatni_motivy.csv", "text/csv;charset=utf-8");
+  downloadText("\uFEFF" + lines.join("\n"), t.motifsCsvName, "text/csv;charset=utf-8");
 }
 
 export function buildInterpretation(
   seqRes: SequenceLayerResult,
   structRes: StructureLayerResult,
   plmRes: PlmLayerResult | null,
+  lang: Lang = "cs",
 ): { badge: string; tone: "cryptic" | "family" | "plm" | "low"; text: string } {
+  const ti = I18N[lang].interp;
   if (!seqRes.fao80.faoWho80aaPositive && structRes.tmMax >= 0.5) {
-    return {
-      badge: "KRYPTICKÁ 3D PODOBNOST",
-      tone: "cryptic",
-      text: "Podle pravidel FAO/WHO (< 35 % v 80 AA) jde o sekvenčně vzdálené proteiny, ale 3D struktura (TM-score >= 0.5) potvrzuje shodný prostorový záhyb. Zkontrolujte povrchové epitopy a sdílené motivy níže.",
-    };
+    return { badge: ti.crypticBadge, tone: "cryptic", text: ti.crypticText };
   }
   if (seqRes.fao80.faoWho80aaPositive && structRes.tmMax >= 0.5) {
-    return {
-      badge: "SHODNÁ RODINA NA VŠECH ÚROVNÍCH",
-      tone: "family",
-      text: "Proteiny si jsou blízce podobné sekvenčně i strukturně. Pro posouzení klinické tolerance (např. oslí/velbloudí mléko vs. kravské) je klíčové sledovat lokální rozdíly přímo v epitopových smyčkách.",
-    };
+    return { badge: ti.familyBadge, tone: "family", text: ti.familyText };
   }
   if (structRes.tmMax < 0.5 && plmRes && plmRes.plmMeanEba >= 2.0) {
-    return {
-      badge: "LOKÁLNÍ pLM MOTIV BEZ GLOBÁLNÍHO 3D ZÁHYBU",
-      tone: "plm",
-      text: "Globální 3D struktura je odlišná (nebo je protein neuspořádaný), ale jazykový model ESM-2 detekuje lokálně podobné sekvenčně-biochemické motivy.",
-    };
+    return { badge: ti.plmBadge, tone: "plm", text: ti.plmText };
   }
-  return {
-    badge: "NÍZKÁ GLOBÁLNÍ PODOBNOST",
-    tone: "low",
-    text: "Nízká globální podobnost napříč vrstvami; zaměřte se případně na jednotlivé lokální motivy v tabulce níže.",
-  };
+  return { badge: ti.lowBadge, tone: "low", text: ti.lowText };
 }
 
 export function formatSuperposedPdbPair(protA: ProteinData, protB: ProteinData, structRes: StructureLayerResult): string {

@@ -23,6 +23,7 @@ export interface WorkerRequest {
   modelName: string;
   seqA: string;
   seqB: string;
+  lang?: "cs" | "en";
 }
 
 export type WorkerResponse =
@@ -62,19 +63,25 @@ async function detectDevice(): Promise<"webgpu" | "wasm"> {
   return "wasm";
 }
 
-async function getOrLoadModel(id: number, modelName: string): Promise<LoadedModelEntry> {
+async function getOrLoadModel(id: number, modelName: string, lang: "cs" | "en"): Promise<LoadedModelEntry> {
   const cached = MODEL_CACHE.get(modelName);
   if (cached) return cached;
 
   const device = await detectDevice();
   const dtype = device === "webgpu" ? "fp32" : "q8";
+  const isEn = lang === "en";
 
   const postProgress = (message: string, percent?: number) => {
     const msg: WorkerResponse = { id, type: "progress", message, percent };
     self.postMessage(msg);
   };
 
-  postProgress(`Stahuji tokenizer a model ${modelName} (${device.toUpperCase()})…`, 5);
+  postProgress(
+    isEn
+      ? `Downloading tokenizer & model ${modelName} (${device.toUpperCase()})…`
+      : `Stahuji tokenizer a model ${modelName} (${device.toUpperCase()})…`,
+    5,
+  );
 
   const tokenizer = await AutoTokenizer.from_pretrained(modelName);
   // Track download progress across model files
@@ -94,9 +101,19 @@ async function getOrLoadModel(id: number, modelName: string): Promise<LoadedMode
             sumTotal += fp.total;
           }
           const pct = Math.min(95, Math.round((sumLoaded / sumTotal) * 100));
-          postProgress(`Stahuji ${modelName} (${dev.toUpperCase()})… ${pct} %`, pct);
+          postProgress(
+            isEn
+              ? `Downloading ${modelName} (${dev.toUpperCase()})… ${pct}%`
+              : `Stahuji ${modelName} (${dev.toUpperCase()})… ${pct} %`,
+            pct,
+          );
         } else if (info.status === "ready") {
-          postProgress(`Model ${modelName} připraven (${dev.toUpperCase()}).`, 95);
+          postProgress(
+            isEn
+              ? `Model ${modelName} ready (${dev.toUpperCase()}).`
+              : `Model ${modelName} připraven (${dev.toUpperCase()}).`,
+            95,
+          );
         }
       },
     });
@@ -107,7 +124,12 @@ async function getOrLoadModel(id: number, modelName: string): Promise<LoadedMode
     model = await loadWithDevice(device, dtype);
   } catch (err) {
     if (device === "webgpu") {
-      postProgress(`WebGPU inicializace selhala, přepínám na WASM (q8)…`, 10);
+      postProgress(
+        isEn
+          ? "WebGPU init failed, falling back to WASM (q8)…"
+          : "WebGPU inicializace selhala, přepínám na WASM (q8)…",
+        10,
+      );
       model = await loadWithDevice("wasm", "q8");
       actualBackend = "WASM (fallback)";
     } else {
@@ -169,14 +191,17 @@ async function embedSequence(
 }
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
-  const { id, modelName, seqA, seqB } = event.data;
+  const { id, modelName, seqA, seqB, lang = "cs" } = event.data;
+  const isEn = lang === "en";
   try {
-    const entry = await getOrLoadModel(id, modelName);
+    const entry = await getOrLoadModel(id, modelName, lang);
 
     const p1: WorkerResponse = {
       id,
       type: "progress",
-      message: `Počítám ESM-2 reprezentaci pro Protein A (${Math.min(seqA.length, 1022)} AA)…`,
+      message: isEn
+        ? `Computing ESM-2 representation for Protein A (${Math.min(seqA.length, 1022)} AA)…`
+        : `Počítám ESM-2 reprezentaci pro Protein A (${Math.min(seqA.length, 1022)} AA)…`,
       percent: 96,
     };
     self.postMessage(p1);
@@ -185,7 +210,9 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     const p2: WorkerResponse = {
       id,
       type: "progress",
-      message: `Počítám ESM-2 reprezentaci pro Protein B (${Math.min(seqB.length, 1022)} AA)…`,
+      message: isEn
+        ? `Computing ESM-2 representation for Protein B (${Math.min(seqB.length, 1022)} AA)…`
+        : `Počítám ESM-2 reprezentaci pro Protein B (${Math.min(seqB.length, 1022)} AA)…`,
       percent: 98,
     };
     self.postMessage(p2);

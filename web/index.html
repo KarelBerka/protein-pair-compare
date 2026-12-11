@@ -9,14 +9,19 @@
     <header class="topbar">
       <div class="container topbar-inner">
         <div>
-          <p class="eyebrow">Protein Pair Compare • 100% klientská bioinformatická aplikace</p>
-          <h1>Porovnání dvojice proteinů: Sekvence vs. 3D struktura vs. pLM (ESM-2)</h1>
-          <p class="subtitle">
+          <p id="hero-eyebrow" class="eyebrow">Protein Pair Compare • 100% klientská bioinformatická aplikace</p>
+          <h1 id="hero-title">Porovnání dvojice proteinů: Sekvence vs. 3D struktura vs. pLM (ESM-2)</h1>
+          <p id="hero-subtitle" class="subtitle">
             Souběžná analýza na třech vrstvách přímo v prohlížeči: BLOSUM62 + pravidla FAO/WHO, 3D superpozice TM-align a ESM-2 + EBA Z-skóre.
           </p>
         </div>
         <div class="topbar-actions">
+          <div class="lang-switch" role="group" aria-label="Language switcher">
+            <button id="lang-cs-btn" type="button" class="lang-btn" data-lang="cs">CZ</button>
+            <button id="lang-en-btn" type="button" class="lang-btn" data-lang="en">EN</button>
+          </div>
           <a
+            id="colab-btn"
             class="btn btn-secondary"
             href="https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb"
             target="_blank"
@@ -31,48 +36,48 @@
     <main class="container main-stack">
       <section class="card">
         <div class="card-header-row">
-          <h2>Předpřipravené testovací dvojice (SOČ Panel A &amp; B)</h2>
-          <span class="hint">Kliknutím načtete parametry dvojice</span>
+          <h2 id="presets-heading">Předpřipravené testovací dvojice (SOČ Panel A &amp; B)</h2>
+          <span id="presets-hint" class="hint">Kliknutím načtete parametry dvojice</span>
         </div>
         <div id="preset-bar" class="preset-grid"></div>
       </section>
 
       <section class="card">
         <div class="card-header-row">
-          <h2>1. Zadání proteinů a parametrů výpočtu</h2>
-          <span class="hint">UniProt ID (AlphaFold DB), PDB kód s řetězcem (např. <code>2R56:A</code>) nebo vlastní <code>.pdb</code>/<code>.cif</code></span>
+          <h2 id="inputs-heading">1. Zadání proteinů a parametrů výpočtu</h2>
+          <span id="inputs-hint" class="hint">UniProt ID (AlphaFold DB), PDB kód s řetězcem (např. <code>2R56:A</code>) nebo vlastní <code>.pdb</code>/<code>.cif</code></span>
         </div>
 
         <form id="compare-form" class="form-grid">
           <div class="protein-box protein-a-box">
-            <h3>Protein A (referenční)</h3>
+            <h3 id="prot-a-heading">Protein A (referenční)</h3>
             <label>
-              Identifikátor (UniProt / PDB:řetězec)
+              <span data-i18n="labelIdent">Identifikátor (UniProt / PDB:řetězec)</span>
               <input id="prot-a-id" type="text" value="P02754" required />
             </label>
             <label>
-              Popisek proteinu A
+              <span id="label-prot-a-name">Popisek proteinu A</span>
               <input id="prot-a-name" type="text" value="Bos d 5 (kravský beta-laktoglobulin)" />
             </label>
             <label class="file-label">
-              Volitelný vlastní soubor (.pdb / .cif)
+              <span data-i18n="labelLocalFile">Volitelný vlastní soubor (.pdb / .cif)</span>
               <input id="prot-a-file" type="file" accept=".pdb,.cif,.mmcif,.ent" />
               <span id="prot-a-file-name" class="file-status">Žádný soubor (stáhne se automaticky)</span>
             </label>
           </div>
 
           <div class="protein-box protein-b-box">
-            <h3>Protein B (porovnávaný)</h3>
+            <h3 id="prot-b-heading">Protein B (porovnávaný)</h3>
             <label>
-              Identifikátor (UniProt / PDB:řetězec)
+              <span data-i18n="labelIdent">Identifikátor (UniProt / PDB:řetězec)</span>
               <input id="prot-b-id" type="text" value="C6SY43" required />
             </label>
             <label>
-              Popisek proteinu B
+              <span id="label-prot-b-name">Popisek proteinu B</span>
               <input id="prot-b-name" type="text" value="Sójový lipokalin (Glycine max, C6SY43)" />
             </label>
             <label class="file-label">
-              Volitelný vlastní soubor (.pdb / .cif)
+              <span data-i18n="labelLocalFile">Volitelný vlastní soubor (.pdb / .cif)</span>
               <input id="prot-b-file" type="file" accept=".pdb,.cif,.mmcif,.ent" />
               <span id="prot-b-file-name" class="file-status">Žádný soubor (stáhne se automaticky)</span>
             </label>
@@ -80,25 +85,25 @@
 
           <div class="params-box">
             <label>
-              Epitopy na Protein A (1-based úseky)
+              <span id="label-epitopes-a">Epitopy na Protein A (1-based úseky)</span>
               <input id="epitopes-a" type="text" value="8-14,18-20,43-47,55-70,124-128,151-162" />
             </label>
             <label>
-              Délka okna motivu (AA)
+              <span id="label-motif-window">Délka okna motivu (AA)</span>
               <input id="motif-window" type="number" min="4" max="30" value="10" />
             </label>
             <label>
-              pLM model v prohlížeči (ESM-2 ONNX)
+              <span id="label-plm-model">pLM model v prohlížeči (ESM-2 ONNX)</span>
               <select id="plm-model">
-                <option value="Xenova/esm2_t6_8M_UR50D" selected>Xenova/esm2_t6_8M_UR50D (Rychlý, ~8 MB)</option>
-                <option value="Xenova/esm2_t12_35M_UR50D">Xenova/esm2_t12_35M_UR50D (Vyvážený, ~33 MB)</option>
-                <option value="Xenova/esm2_t30_150M_UR50D">Xenova/esm2_t30_150M_UR50D (Přesný, ~145 MB – WebGPU)</option>
-                <option value="off">Vypnuto (jen Sekvence + 3D struktura)</option>
+                <option id="opt-t6" value="Xenova/esm2_t6_8M_UR50D" selected>Xenova/esm2_t6_8M_UR50D (Rychlý, ~8 MB)</option>
+                <option id="opt-t12" value="Xenova/esm2_t12_35M_UR50D">Xenova/esm2_t12_35M_UR50D (Vyvážený, ~33 MB)</option>
+                <option id="opt-t30" value="Xenova/esm2_t30_150M_UR50D">Xenova/esm2_t30_150M_UR50D (Přesný, ~145 MB – WebGPU)</option>
+                <option id="opt-off" value="off">Vypnuto (jen Sekvence + 3D struktura)</option>
               </select>
             </label>
             <label class="checkbox-label">
               <input id="trim-signal" type="checkbox" checked />
-              <span>Odstranit signální peptid dle UniProtu (zralý řetězec)</span>
+              <span id="label-trim-signal">Odstranit signální peptid dle UniProtu (zralý řetězec)</span>
             </label>
           </div>
 
@@ -122,7 +127,7 @@
 
       <div id="results-root" class="main-stack" hidden>
         <section class="card">
-          <h2>2. Načtené struktury a interpretace</h2>
+          <h2 id="sec-info-heading">2. Načtené struktury a interpretace</h2>
           <div id="protein-info-grid" class="info-grid"></div>
           <div id="interpretation-banner" class="interpretation-banner"></div>
           <div id="kpi-grid" class="kpi-grid"></div>
@@ -130,13 +135,13 @@
 
         <section class="card">
           <div class="card-header-row">
-            <h2>3. Souhrnná srovnávací tabulka všech 3 vrstev</h2>
+            <h2 id="sec-summary-heading">3. Souhrnná srovnávací tabulka všech 3 vrstev</h2>
             <button id="export-summary-btn" type="button" class="btn btn-small">Export CSV (souhrn_metrik.csv)</button>
           </div>
           <div class="table-wrap">
             <table id="summary-table">
               <thead>
-                <tr>
+                <tr id="summary-thead-row">
                   <th>Vrstva</th>
                   <th>Metrika</th>
                   <th>Hodnota</th>
@@ -150,10 +155,10 @@
 
         <section class="card">
           <div class="card-header-row">
-            <h2>4. Interaktivní 3D překryv struktur (TM-align superpozice)</h2>
+            <h2 id="sec-viewer-heading">4. Interaktivní 3D překryv struktur (TM-align superpozice)</h2>
             <div class="viewer-controls">
-              <label class="inline-check"><input id="toggle-epitopes" type="checkbox" checked /> Epitopy A</label>
-              <label class="inline-check"><input id="toggle-motif" type="checkbox" checked /> Aktivní pLM motiv</label>
+              <label class="inline-check"><input id="toggle-epitopes" type="checkbox" checked /> <span id="label-toggle-epitopes">Epitopy A</span></label>
+              <label class="inline-check"><input id="toggle-motif" type="checkbox" checked /> <span id="label-toggle-motif">Aktivní pLM motiv</span></label>
               <button id="reset-3d-btn" type="button" class="btn btn-small">Vycentrovat</button>
               <button id="download-pdb-btn" type="button" class="btn btn-small">Stáhnout superponované PDB</button>
             </div>
@@ -165,8 +170,8 @@
         <section class="card">
           <div class="card-header-row">
             <div>
-              <h2>5. Top-5 kandidátních sdílených motivů (EBA Z-skóre)</h2>
-              <p class="hint">Kliknutím na řádek zvýrazníte vybraný motiv přímo v 3D prohlížeči výše.</p>
+              <h2 id="sec-motifs-heading">5. Top-5 kandidátních sdílených motivů (EBA Z-skóre)</h2>
+              <p id="sec-motifs-hint" class="hint">Kliknutím na řádek zvýrazníte vybraný motiv přímo v 3D prohlížeči výše.</p>
             </div>
             <button id="export-motifs-btn" type="button" class="btn btn-small">Export CSV (kandidatni_motivy.csv)</button>
           </div>
@@ -174,7 +179,7 @@
           <div class="table-wrap">
             <table id="motifs-table" class="clickable-rows">
               <thead>
-                <tr>
+                <tr id="motifs-thead-row">
                   <th>#</th>
                   <th>Úsek A</th>
                   <th>Sekvence A</th>
@@ -195,8 +200,8 @@
         <section class="card">
           <div class="card-header-row">
             <div>
-              <h2>6. Tři matice podobnosti (Sekvence × 3D struktura × pLM EBA)</h2>
-              <p class="hint">Najeďte kurzorem na libovolnou buňku pro synchronizovaný odečet všech tří vrstev.</p>
+              <h2 id="sec-matrices-heading">6. Tři matice podobnosti (Sekvence × 3D struktura × pLM EBA)</h2>
+              <p id="sec-matrices-hint" class="hint">Najeďte kurzorem na libovolnou buňku pro synchronizovaný odečet všech tří vrstev.</p>
             </div>
             <button id="download-matrices-btn" type="button" class="btn btn-small">Stáhnout PNG (porovnani_3_matice.png)</button>
           </div>
@@ -209,8 +214,8 @@
         <section class="card">
           <div class="card-header-row">
             <div>
-              <h2>7. 1D profil podobnosti podél Protein A</h2>
-              <p class="hint">Zlaté pruhy vyznačují známé epitopy Protein A; přerušovaná čára u pLM značí orientační práh Z = 2,0.</p>
+              <h2 id="sec-profile-heading">7. 1D profil podobnosti podél Protein A</h2>
+              <p id="sec-profile-hint" class="hint">Zlaté pruhy vyznačují známé epitopy Protein A; přerušovaná čára u pLM značí orientační práh Z = 2,0.</p>
             </div>
             <button id="download-profile-btn" type="button" class="btn btn-small">Stáhnout PNG (porovnani_1d_profil.png)</button>
           </div>
@@ -223,7 +228,7 @@
     </main>
 
     <footer class="footer container">
-      <p>
+      <p id="footer-text">
         Projekt <strong>protein-pair-compare</strong> • Výpočty probíhají lokálně ve vašem prohlížeči (data z UniProt, AlphaFold DB, RCSB PDB a Hugging Face ONNX).
         Pro velké modely (<code>esm2_t33_650M</code>) a dávkový screening využijte <a href="https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb" target="_blank" rel="noopener noreferrer">Google Colab notebook</a>.
       </p>

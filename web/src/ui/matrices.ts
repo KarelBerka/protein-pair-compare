@@ -1,4 +1,5 @@
 import type { PlmLayerResult, ProteinData, SequenceLayerResult, StructureLayerResult } from "../bio/types";
+import { I18N, type Lang } from "./i18n";
 
 type Rgb = [number, number, number];
 
@@ -98,6 +99,7 @@ function quantile(arr: Float32Array, q: number): number {
 export interface MatricesController {
   redraw: (hoverPos?: { i: number; j: number } | null) => void;
   setPlm: (plmRes: PlmLayerResult | null) => void;
+  setLang: (lang: Lang) => void;
 }
 
 export function renderSimilarityMatrices(
@@ -109,8 +111,10 @@ export function renderSimilarityMatrices(
   structRes: StructureLayerResult,
   initialPlmRes: PlmLayerResult | null,
   epitopeSetA: Set<number>,
+  initialLang: Lang = "cs",
 ): MatricesController {
   let plmRes = initialPlmRes;
+  let lang: Lang = initialLang;
 
   const la = protA.seq.length;
   const lb = protB.seq.length;
@@ -176,44 +180,42 @@ export function renderSimilarityMatrices(
 
     panelLayouts.length = 0;
 
+    const mt = I18N[lang].matTitles;
     const panels = [
       {
-        title: "1. Sekvence (BLOSUM62)",
-        subtitle: `Glob. identita: ${seqRes.globalIdentityMinlenPct.toFixed(1)} %`,
+        title: mt.seq,
+        subtitle: mt.seqSub(seqRes.globalIdentityMinlenPct),
         bitmap: seqBitmap,
         stops: COOLWARM_STOPS,
         vmin: -4,
         vmax: 8,
-        cbLabel: "BLOSUM62",
         path: seqRes.localPairs,
         pathColor: "#0f172a",
-        pathLabel: "Lokální SW",
+        pathLabel: mt.seqPath,
         hasData: true,
       },
       {
-        title: "2. 3D Struktura (TM-align)",
-        subtitle: `TM-score: ${structRes.tmMax.toFixed(3)}, RMSD: ${structRes.rmsdA.toFixed(2)} Å`,
+        title: mt.struct,
+        subtitle: mt.structSub(structRes.tmMax, structRes.rmsdA),
         bitmap: structBitmap,
         stops: VIRIDIS_STOPS,
         vmin: 0,
         vmax: 1,
-        cbLabel: "3D blízkost",
         path: structRes.alignedPairs,
         pathColor: "#ef4444",
-        pathLabel: "TM-align cesta",
+        pathLabel: mt.structPath,
         hasData: true,
       },
       {
-        title: "3. pLM Embeddingy (ESM-2 EBA)",
-        subtitle: plmRes ? `Prům. EBA Z: ${plmRes.plmMeanEba.toFixed(2)}` : "Čeká se na ESM-2 / vypnuto",
+        title: mt.plm,
+        subtitle: plmRes ? mt.plmSub(plmRes.plmMeanEba) : mt.plmWaiting,
         bitmap: plmBitmap,
         stops: MAGMA_STOPS,
         vmin: -1.5,
         vmax: vmaxEba,
-        cbLabel: "EBA Z-skóre",
         path: plmRes?.plmAln.pairs ?? [],
         pathColor: "#22d3ee",
-        pathLabel: "Lokální pLM",
+        pathLabel: mt.plmPath,
         hasData: Boolean(plmBitmap),
       },
     ];
@@ -279,7 +281,7 @@ export function renderSimilarityMatrices(
         ctx.fillStyle = "#64748b";
         ctx.font = "12px system-ui, -apple-system, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("pLM vrstva zatím není k dispozici", px + panelW / 2, py + panelH / 2);
+        ctx.fillText(mt.plmEmptyBox, px + panelW / 2, py + panelH / 2);
       }
 
       // Panel border
@@ -302,7 +304,7 @@ export function renderSimilarityMatrices(
       }
       ctx.fillStyle = "#475569";
       ctx.font = "11px system-ui, -apple-system, sans-serif";
-      ctx.fillText(`Protein B: ${protB.id} (rezidua)`, px + panelW / 2, py + panelH + 34);
+      ctx.fillText(mt.axisB(protB.id), px + panelW / 2, py + panelH + 34);
 
       if (idx === 0) {
         ctx.textAlign = "right";
@@ -322,7 +324,7 @@ export function renderSimilarityMatrices(
         ctx.textAlign = "center";
         ctx.font = "11px system-ui, -apple-system, sans-serif";
         ctx.fillStyle = "#475569";
-        ctx.fillText(`Protein A: ${protA.id} (rezidua)`, 0, 0);
+        ctx.fillText(mt.axisA(protA.id), 0, 0);
         ctx.restore();
       }
 
@@ -396,12 +398,13 @@ export function renderSimilarityMatrices(
       plmRes && i < plmRes.la && j < plmRes.lb
         ? plmRes.ebaMatrix[i * plmRes.lb + j].toFixed(2)
         : "—";
-    const isEpi = epitopeSetA.has(protA.resnums[i]) ? " • Epitop A" : "";
+    const mt = I18N[lang].matTitles;
+    const isEpi = epitopeSetA.has(protA.resnums[i]) ? mt.tipEpi : "";
 
     tooltipEl.style.display = "block";
     tooltipEl.innerHTML = `
       <strong>A: ${protA.seq[i]}${protA.resnums[i]}</strong> vs <strong>B: ${protB.seq[j]}${protB.resnums[j]}</strong>${isEpi}<br/>
-      BLOSUM62: <b>${blosumVal.toFixed(0)}</b> | 3D vzdálenost: <b>${distVal.toFixed(2)} Å</b> | pLM EBA Z: <b>${ebaVal}</b>
+      ${mt.tipBody(blosumVal.toFixed(0), distVal.toFixed(2), ebaVal)}
     `;
   };
 
@@ -415,6 +418,10 @@ export function renderSimilarityMatrices(
     setPlm: (nextPlm) => {
       plmRes = nextPlm;
       rebuildPlmBitmap();
+      draw(null);
+    },
+    setLang: (nextLang) => {
+      lang = nextLang;
       draw(null);
     },
   };

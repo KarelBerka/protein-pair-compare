@@ -1,0 +1,461 @@
+export type Lang = "cs" | "en";
+
+const STORAGE_KEY = "ppc_lang";
+
+export function detectInitialLang(): Lang {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get("lang")?.toLowerCase();
+    if (q === "cs" || q === "en") return q;
+  } catch {
+    // ignore
+  }
+  try {
+    const saved = window.localStorage.getItem(STORAGE_KEY);
+    if (saved === "cs" || saved === "en") return saved;
+  } catch {
+    // ignore
+  }
+  const navLang = typeof navigator !== "undefined" ? navigator.language.toLowerCase() : "en";
+  return navLang.startsWith("cs") || navLang.startsWith("sk") ? "cs" : "en";
+}
+
+export function saveLang(lang: Lang): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, lang);
+  } catch {
+    // ignore
+  }
+}
+
+export const I18N = {
+  cs: {
+    docTitle: "Porovnání dvojice proteinů: Sekvence vs. 3D struktura vs. pLM (ESM-2)",
+    eyebrow: "Protein Pair Compare • 100% klientská bioinformatická aplikace",
+    heroTitle: "Porovnání dvojice proteinů: Sekvence vs. 3D struktura vs. pLM (ESM-2)",
+    heroSubtitle:
+      "Souběžná analýza na třech vrstvách přímo v prohlížeči: BLOSUM62 + pravidla FAO/WHO, 3D superpozice TM-align a ESM-2 + EBA Z-skóre.",
+    openColab: "Otevřít v Google Colab ↗",
+
+    presetsHeading: "Předpřipravené testovací dvojice (SOČ Panel A & B)",
+    presetsHint: "Kliknutím načtete parametry dvojice",
+
+    inputsHeading: "1. Zadání proteinů a parametrů výpočtu",
+    inputsHintHtml:
+      'UniProt ID (AlphaFold DB), PDB kód s řetězcem (např. <code>2R56:A</code>) nebo vlastní <code>.pdb</code>/<code>.cif</code>',
+    protAHeading: "Protein A (referenční)",
+    protBHeading: "Protein B (porovnávaný)",
+    labelIdent: "Identifikátor (UniProt / PDB:řetězec)",
+    labelProtAName: "Popisek proteinu A",
+    labelProtBName: "Popisek proteinu B",
+    labelLocalFile: "Volitelný vlastní soubor (.pdb / .cif)",
+    noFile: "Žádný soubor (stáhne se automaticky)",
+    loadedFile: (name: string, kb: number) => `Načteno: ${name} (${kb} kB)`,
+    labelEpitopesA: "Epitopy na Protein A (1-based úseky)",
+    labelMotifWindow: "Délka okna motivu (AA)",
+    labelPlmModel: "pLM model v prohlížeči (ESM-2 ONNX)",
+    modelOpts: {
+      t6: "Xenova/esm2_t6_8M_UR50D (Rychlý, ~8 MB)",
+      t12: "Xenova/esm2_t12_35M_UR50D (Vyvážený, ~33 MB)",
+      t30: "Xenova/esm2_t30_150M_UR50D (Přesný, ~145 MB – WebGPU)",
+      off: "Vypnuto (jen Sekvence + 3D struktura)",
+    },
+    labelTrimSignal: "Odstranit signální peptid dle UniProtu (zralý řetězec)",
+    runBtn: "Spustit trojvrstvé porovnání",
+
+    statusFetching: "Stahuji a parsuji 3D struktury (UniProt / AlphaFold / RCSB)…",
+    statusSeqStruct: "Počítám Vrstvu 1 (BLOSUM62 + FAO/WHO) a Vrstvu 2 (TM-align)…",
+    statusDoneNoPlm: "Hotovo (Vrstvy 1 a 2 dokončeny; pLM je vypnutý).",
+    statusInitWorker: (model: string) => `Inicializuji pLM Worker (${model})…`,
+    statusPlmErr: (msg: string) =>
+      `pLM výpočet (ESM-2) selhal: ${msg}. Sekvenční a 3D analýza zůstává platná.`,
+    statusDonePlmErr: "Dokončeno s chybou v pLM vrstvě.",
+    statusDoneAll: (backend: string) => `Hotovo (všechny 3 vrstvy dokončeny • ${backend}).`,
+    statusAborted: "Výpočet přerušen chybou.",
+
+    secInfoHeading: "2. Načtené struktury a interpretace",
+    roleA: "Protein A (referenční)",
+    roleB: "Protein B (porovnávaný)",
+    metaSource: "Zdroj:",
+    metaOrganism: "Organismus:",
+    metaChainLen: "Řetězec / délka:",
+    metaSignal: "Signální peptid:",
+    metaSignalRemoved: (n: number) => `odstraněno ${n} AA`,
+    metaNo: "Ne",
+    metaPlddt: "Prům. pLDDT / B:",
+
+    kpiSeqLabel: "Sekvenční identita",
+    kpiSeqSub: (pct: number, pos: boolean) => `FAO/WHO 80-AA: ${pct.toFixed(1)} % (${pos ? "POZ." : "neg."})`,
+    kpiTmLabel: "3D TM-score (max)",
+    kpiTmSub: (rmsd: number, len: number) => `RMSD ${rmsd.toFixed(2)} Å • ${len} AA`,
+    kpiPlmLabel: "pLM EBA Z-skóre (lokální)",
+    kpiPlmWaiting: "Čeká se na ESM-2 / vypnuto",
+    kpiPlmCorr: (r: number) => `r vs 3D = ${Number.isNaN(r) ? "N/A" : r.toFixed(3)}`,
+    kpiEpiLabel: "3D RMSD epitopů A",
+    kpiEpiNone: "Epitopy nezadány",
+    kpiEpiSub: (aligned: number, total: number, pct3: number) =>
+      `${aligned}/${total} rez. (${pct3.toFixed(0)} % <= 3 Å)`,
+
+    secSummaryHeading: "3. Souhrnná srovnávací tabulka všech 3 vrstev",
+    exportSummaryBtn: "Export CSV (souhrn_metrik.csv)",
+    summaryCsvName: "souhrn_metrik.csv",
+    summaryCols: ["Vrstva", "Metrika", "Hodnota", "Interpretace"],
+
+    secViewerHeading: "4. Interaktivní 3D překryv struktur (TM-align superpozice)",
+    toggleEpitopes: "Epitopy A",
+    toggleMotif: "Aktivní pLM motiv",
+    reset3dBtn: "Vycentrovat",
+    downloadPdbBtn: "Stáhnout superponované PDB",
+    legendProtA: "Protein A",
+    legendProtB: "Protein B",
+    legendEpiA: (n: number) => `Epitopy A (${n} rez.)`,
+    legendMotifA: (rank: number, span: string) => `Motiv #${rank} A (${span})`,
+    legendMotifB: (rank: number, span: string) => `Motiv #${rank} B (${span})`,
+
+    secMotifsHeading: "5. Top-5 kandidátních sdílených motivů (EBA Z-skóre)",
+    secMotifsHint: "Kliknutím na řádek zvýrazníte vybraný motiv přímo v 3D prohlížeči výše.",
+    exportMotifsBtn: "Export CSV (kandidatni_motivy.csv)",
+    motifsCsvName: "kandidatni_motivy.csv",
+    motifsCols: [
+      "#",
+      "Úsek A",
+      "Sekvence A",
+      "Úsek B",
+      "Sekvence B",
+      "Prům. EBA Z",
+      "Kosinus",
+      "Sekv. id. (%)",
+      "3D vzdál. (Å)",
+      "Epitop A",
+    ],
+    motifsCsvCols: [
+      "Pořadí",
+      "Úsek A",
+      "Sekvence A",
+      "Úsek B",
+      "Sekvence B",
+      "Prům. EBA Z-skóre",
+      "Prům. kosinová pod.",
+      "Sekv. identita (%)",
+      "Prům. 3D vzdálenost (Å)",
+      "Překryv s epitopem A",
+    ],
+    motifsOffMsg: "pLM analýza je vypnutá (přepněte model ESM-2 pro výpočet motivů).",
+    motifsRunningMsg: (model: string) => `Spouštím ESM-2 model (${model}) v prohlížeči…`,
+    motifsNotComputed: "pLM vrstva zatím nebyla spočítána.",
+    motifsErrMsg: (err: string) => `ESM-2 chyba: ${err}`,
+    motifsMetaLine: (model: string, kind: string, backend: string) =>
+      `Model ${model} • ${kind} • ${backend}. Kliknutím na řádek zvýrazníte motiv v 3D náhledu.`,
+    kindHidden: (dim: number) => `hidden state (${dim}-dim)`,
+    kindLogits: (dim: number) => `ONNX MLM log-odds profil (${dim}-dim)`,
+
+    secMatricesHeading: "6. Tři matice podobnosti (Sekvence × 3D struktura × pLM EBA)",
+    secMatricesHint: "Najeďte kurzorem na libovolnou buňku pro synchronizovaný odečet všech tří vrstev.",
+    downloadMatricesBtn: "Stáhnout PNG (porovnani_3_matice.png)",
+    matricesPngName: "porovnani_3_matice.png",
+    matTitles: {
+      seq: "1. Sekvence (BLOSUM62)",
+      seqSub: (pct: number) => `Glob. identita: ${pct.toFixed(1)} %`,
+      seqPath: "Lokální SW",
+      struct: "2. 3D Struktura (TM-align)",
+      structSub: (tm: number, rmsd: number) => `TM-score: ${tm.toFixed(3)}, RMSD: ${rmsd.toFixed(2)} Å`,
+      structPath: "TM-align cesta",
+      plm: "3. pLM Embeddingy (ESM-2 EBA)",
+      plmSub: (eba: number) => `Prům. EBA Z: ${eba.toFixed(2)}`,
+      plmWaiting: "Čeká se na ESM-2 / vypnuto",
+      plmPath: "Lokální pLM",
+      plmEmptyBox: "pLM vrstva zatím není k dispozici",
+      axisB: (id: string) => `Protein B: ${id} (rezidua)`,
+      axisA: (id: string) => `Protein A: ${id} (rezidua)`,
+      tipEpi: " • Epitop A",
+      tipBody: (blosum: string, dist: string, eba: string) =>
+        `BLOSUM62: <b>${blosum}</b> | 3D vzdálenost: <b>${dist} Å</b> | pLM EBA Z: <b>${eba}</b>`,
+    },
+
+    secProfileHeading: "7. 1D profil podobnosti podél Protein A",
+    secProfileHint:
+      "Zlaté pruhy vyznačují známé epitopy Protein A; přerušovaná čára u pLM značí orientační práh Z = 2,0.",
+    downloadProfileBtn: "Stáhnout PNG (porovnani_1d_profil.png)",
+    profilePngName: "porovnani_1d_profil.png",
+    profText: {
+      title: (idA: string, idB: string, hasEpi: boolean) =>
+        `Profil podobnosti podél Protein A (${idA}) vůči ${idB}${hasEpi ? " (zlatě = zvýrazněné epitopy)" : ""}`,
+      ySeq: "BLOSUM62",
+      yStruct: "3D blízkost (0–1)",
+      yPlm: "pLM EBA Z",
+      s1Seq: "Max. BLOSUM62 v B",
+      s2Seq: "Zarovnaná pozice (SW)",
+      s1Struct: "Nejbližší C-alfa v B",
+      s2Struct: "TM-align pár",
+      s1Plm: "Max. EBA Z v B",
+      s2Plm: "Lokální pLM zarovnání",
+      plmEmpty: "pLM vrstva není aktivní nebo se počítá…",
+      xAxis: (idA: string) => `Pozice rezidua v Protein A (${idA})`,
+      tipHead: (aa: string, rn: number) => `Pozice A: ${aa}${rn}`,
+      tipBody: (bMax: string, sSim: string, dNear: string, eba: string) =>
+        `Max BLOSUM62: <b>${bMax}</b> | 3D blízkost: <b>${sSim}</b> (${dNear} Å) | Max pLM EBA Z: <b>${eba}</b>`,
+    },
+
+    summaryText: {
+      l1: "1. Sekvence (BLOSUM62)",
+      m1: "Globální sekvenční identita (vůči kratšímu)",
+      i1: "Klasická shoda celé délky řetězců",
+      m2: "Lokální sekvenční identita (Smith-Waterman)",
+      i2: (score: number, sim: number) => `Skóre ${score.toFixed(1)}, podobnost ${sim.toFixed(1)} %`,
+      l1fao: "1. Sekvence (FAO/WHO)",
+      m3: "Max. identita v 80-AA okně / nejdelší shoda",
+      i3: (pos: boolean, cnt6: number) =>
+        `${pos ? "SPLŇUJE FAO/WHO (>=35 %)" : "NESPLŇUJE FAO/WHO (<35 %)"}; 6-AA shod: ${cnt6}`,
+      l2: "2. 3D Struktura (TM-align)",
+      m4: "TM-score (max / norm. A / norm. B)",
+      i4: (same: boolean) => (same ? "Stejný 3D záhyb (>= 0.5)" : "Odlišný globální 3D záhyb (< 0.5)"),
+      m5: "RMSD / zarovnaná délka / sekv. identita v 3D",
+      i5: "Průměrná odchylka C-alfa atomů po překryvu",
+      l3: "3. pLM (ESM-2)",
+      m6: "Globální kosinová podobnost (mean-pooled)",
+      l3eba: "3. pLM (ESM-2 / EBA)",
+      m7: "Lokální pLM zarovnání (délka / EBA Z / kosinus)",
+      i7: (spanA: string, spanB: string, ident: number) =>
+        `Úsek A ${spanA}, B ${spanB} (sekv. identita ${ident.toFixed(1)} %)`,
+      lCross: "Křížové srovnání",
+      m8: "Korelace pLM EBA Z-skóre vs. 3D blízkost",
+      i8: "Shoda jazykového modelu se skutečnou 3D geometrií",
+      lEpi: "Epitopy Protein A",
+      m9: "3D RMSD epitopů / podíl do 3 Å",
+      i9: (aligned: number, total: number) => `Zarovnáno ${aligned} z ${total} epitopových reziduí`,
+    },
+
+    interp: {
+      crypticBadge: "KRYPTICKÁ 3D PODOBNOST",
+      crypticText:
+        "Podle pravidel FAO/WHO (< 35 % v 80 AA) jde o sekvenčně vzdálené proteiny, ale 3D struktura (TM-score >= 0.5) potvrzuje shodný prostorový záhyb. Zkontrolujte povrchové epitopy a sdílené motivy níže.",
+      familyBadge: "SHODNÁ RODINA NA VŠECH ÚROVNÍCH",
+      familyText:
+        "Proteiny si jsou blízce podobné sekvenčně i strukturně. Pro posouzení klinické tolerance (např. oslí/velbloudí mléko vs. kravské) je klíčové sledovat lokální rozdíly přímo v epitopových smyčkách.",
+      plmBadge: "LOKÁLNÍ pLM MOTIV BEZ GLOBÁLNÍHO 3D ZÁHYBU",
+      plmText:
+        "Globální 3D struktura je odlišná (nebo je protein neuspořádaný), ale jazykový model ESM-2 detekuje lokálně podobné sekvenčně-biochemické motivy.",
+      lowBadge: "NÍZKÁ GLOBÁLNÍ PODOBNOST",
+      lowText:
+        "Nízká globální podobnost napříč vrstvami; zaměřte se případně na jednotlivé lokální motivy v tabulce níže.",
+    },
+
+    footerHtml:
+      'Projekt <strong>protein-pair-compare</strong> • Výpočty probíhají lokálně ve vašem prohlížeči (data z UniProt, AlphaFold DB, RCSB PDB a Hugging Face ONNX). Pro velké modely (<code>esm2_t33_650M</code>) a dávkový screening využijte <a href="https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb" target="_blank" rel="noopener noreferrer">Google Colab notebook</a>.',
+  },
+
+  en: {
+    docTitle: "Pairwise Protein Comparison: Sequence vs. 3D Structure vs. pLM (ESM-2)",
+    eyebrow: "Protein Pair Compare • 100% Client-Side Bioinformatics App",
+    heroTitle: "Pairwise Protein Comparison: Sequence vs. 3D Structure vs. pLM (ESM-2)",
+    heroSubtitle:
+      "Concurrent three-layer analysis directly in your browser: BLOSUM62 + FAO/WHO rules, 3D TM-align superposition, and ESM-2 + EBA Z-score.",
+    openColab: "Open in Google Colab ↗",
+
+    presetsHeading: "Benchmark Protein Pairs (Allergen Panel A & B)",
+    presetsHint: "Click to load pair parameters",
+
+    inputsHeading: "1. Protein Inputs & Parameters",
+    inputsHintHtml:
+      'UniProt ID (AlphaFold DB), PDB code + chain (e.g. <code>2R56:A</code>), or custom <code>.pdb</code>/<code>.cif</code> upload',
+    protAHeading: "Protein A (reference)",
+    protBHeading: "Protein B (target)",
+    labelIdent: "Identifier (UniProt / PDB:chain)",
+    labelProtAName: "Protein A label",
+    labelProtBName: "Protein B label",
+    labelLocalFile: "Optional local file (.pdb / .cif)",
+    noFile: "No file (fetched automatically)",
+    loadedFile: (name: string, kb: number) => `Loaded: ${name} (${kb} kB)`,
+    labelEpitopesA: "Epitopes on Protein A (1-based ranges)",
+    labelMotifWindow: "Motif window length (AA)",
+    labelPlmModel: "In-browser pLM model (ESM-2 ONNX)",
+    modelOpts: {
+      t6: "Xenova/esm2_t6_8M_UR50D (Fast, ~8 MB)",
+      t12: "Xenova/esm2_t12_35M_UR50D (Balanced, ~33 MB)",
+      t30: "Xenova/esm2_t30_150M_UR50D (High accuracy, ~145 MB – WebGPU)",
+      off: "Disabled (Sequence + 3D structure only)",
+    },
+    labelTrimSignal: "Trim UniProt signal peptide (mature chain numbering)",
+    runBtn: "Run 3-Layer Comparison",
+
+    statusFetching: "Fetching and parsing 3D structures (UniProt / AlphaFold / RCSB)…",
+    statusSeqStruct: "Computing Layer 1 (BLOSUM62 + FAO/WHO) and Layer 2 (TM-align)…",
+    statusDoneNoPlm: "Done (Layers 1 and 2 finished; pLM is disabled).",
+    statusInitWorker: (model: string) => `Initializing pLM Worker (${model})…`,
+    statusPlmErr: (msg: string) =>
+      `pLM computation (ESM-2) failed: ${msg}. Sequence and 3D results remain valid.`,
+    statusDonePlmErr: "Completed with an error in the pLM layer.",
+    statusDoneAll: (backend: string) => `Done (all 3 layers completed • ${backend}).`,
+    statusAborted: "Computation aborted due to an error.",
+
+    secInfoHeading: "2. Loaded Structures & Interpretation",
+    roleA: "Protein A (reference)",
+    roleB: "Protein B (target)",
+    metaSource: "Source:",
+    metaOrganism: "Organism:",
+    metaChainLen: "Chain / length:",
+    metaSignal: "Signal peptide:",
+    metaSignalRemoved: (n: number) => `trimmed ${n} AA`,
+    metaNo: "No",
+    metaPlddt: "Mean pLDDT / B:",
+
+    kpiSeqLabel: "Sequence identity",
+    kpiSeqSub: (pct: number, pos: boolean) => `FAO/WHO 80-AA: ${pct.toFixed(1)}% (${pos ? "POS." : "neg."})`,
+    kpiTmLabel: "3D TM-score (max)",
+    kpiTmSub: (rmsd: number, len: number) => `RMSD ${rmsd.toFixed(2)} Å • ${len} AA`,
+    kpiPlmLabel: "pLM EBA Z-score (local)",
+    kpiPlmWaiting: "Waiting for ESM-2 / off",
+    kpiPlmCorr: (r: number) => `r vs 3D = ${Number.isNaN(r) ? "N/A" : r.toFixed(3)}`,
+    kpiEpiLabel: "Epitope 3D RMSD (A)",
+    kpiEpiNone: "No epitopes specified",
+    kpiEpiSub: (aligned: number, total: number, pct3: number) =>
+      `${aligned}/${total} res. (${pct3.toFixed(0)}% <= 3 Å)`,
+
+    secSummaryHeading: "3. Three-Layer Comparative Summary Table",
+    exportSummaryBtn: "Export CSV (metrics_summary.csv)",
+    summaryCsvName: "metrics_summary.csv",
+    summaryCols: ["Layer", "Metric", "Value", "Interpretation"],
+
+    secViewerHeading: "4. Interactive 3D Structural Overlay (TM-align Superposition)",
+    toggleEpitopes: "Epitopes A",
+    toggleMotif: "Active pLM motif",
+    reset3dBtn: "Reset view",
+    downloadPdbBtn: "Download superposed PDB",
+    legendProtA: "Protein A",
+    legendProtB: "Protein B",
+    legendEpiA: (n: number) => `Epitopes A (${n} res.)`,
+    legendMotifA: (rank: number, span: string) => `Motif #${rank} A (${span})`,
+    legendMotifB: (rank: number, span: string) => `Motif #${rank} B (${span})`,
+
+    secMotifsHeading: "5. Top-5 Candidate Shared Motifs (EBA Z-Score)",
+    secMotifsHint: "Click any row to highlight that motif directly in the 3D viewer above.",
+    exportMotifsBtn: "Export CSV (candidate_motifs.csv)",
+    motifsCsvName: "candidate_motifs.csv",
+    motifsCols: [
+      "#",
+      "Span A",
+      "Sequence A",
+      "Span B",
+      "Sequence B",
+      "Mean EBA Z",
+      "Cosine",
+      "Seq. id. (%)",
+      "3D dist. (Å)",
+      "Epitope A",
+    ],
+    motifsCsvCols: [
+      "Rank",
+      "Span A",
+      "Sequence A",
+      "Span B",
+      "Sequence B",
+      "Mean EBA Z-score",
+      "Mean Cosine Sim.",
+      "Seq. Identity (%)",
+      "Mean 3D Distance (Å)",
+      "Epitope A Overlap",
+    ],
+    motifsOffMsg: "pLM analysis is disabled (select an ESM-2 model to compute motifs).",
+    motifsRunningMsg: (model: string) => `Running ESM-2 model (${model}) in browser…`,
+    motifsNotComputed: "pLM layer has not been computed yet.",
+    motifsErrMsg: (err: string) => `ESM-2 error: ${err}`,
+    motifsMetaLine: (model: string, kind: string, backend: string) =>
+      `Model ${model} • ${kind} • ${backend}. Click a row to highlight the motif in the 3D viewer.`,
+    kindHidden: (dim: number) => `hidden state (${dim}-dim)`,
+    kindLogits: (dim: number) => `ONNX MLM log-odds profile (${dim}-dim)`,
+
+    secMatricesHeading: "6. Three Similarity Matrices (Sequence × 3D Structure × pLM EBA)",
+    secMatricesHint: "Hover over any cell for a synchronized readout across all three layers.",
+    downloadMatricesBtn: "Download PNG (comparison_3_matrices.png)",
+    matricesPngName: "comparison_3_matrices.png",
+    matTitles: {
+      seq: "1. Sequence (BLOSUM62)",
+      seqSub: (pct: number) => `Global identity: ${pct.toFixed(1)}%`,
+      seqPath: "Local SW",
+      struct: "2. 3D Structure (TM-align)",
+      structSub: (tm: number, rmsd: number) => `TM-score: ${tm.toFixed(3)}, RMSD: ${rmsd.toFixed(2)} Å`,
+      structPath: "TM-align path",
+      plm: "3. pLM Embeddings (ESM-2 EBA)",
+      plmSub: (eba: number) => `Mean EBA Z: ${eba.toFixed(2)}`,
+      plmWaiting: "Waiting for ESM-2 / disabled",
+      plmPath: "Local pLM",
+      plmEmptyBox: "pLM layer is not available yet",
+      axisB: (id: string) => `Protein B: ${id} (residues)`,
+      axisA: (id: string) => `Protein A: ${id} (residues)`,
+      tipEpi: " • Epitope A",
+      tipBody: (blosum: string, dist: string, eba: string) =>
+        `BLOSUM62: <b>${blosum}</b> | 3D distance: <b>${dist} Å</b> | pLM EBA Z: <b>${eba}</b>`,
+    },
+
+    secProfileHeading: "7. 1D Similarity Profile Along Protein A",
+    secProfileHint:
+      "Gold shaded bands mark known Protein A epitopes; dashed line on pLM marks the Z = 2.0 reference threshold.",
+    downloadProfileBtn: "Download PNG (comparison_1d_profile.png)",
+    profilePngName: "comparison_1d_profile.png",
+    profText: {
+      title: (idA: string, idB: string, hasEpi: boolean) =>
+        `Similarity profile along Protein A (${idA}) vs. ${idB}${hasEpi ? " (gold = highlighted epitopes)" : ""}`,
+      ySeq: "BLOSUM62",
+      yStruct: "3D proximity (0–1)",
+      yPlm: "pLM EBA Z",
+      s1Seq: "Max BLOSUM62 in B",
+      s2Seq: "Aligned position (SW)",
+      s1Struct: "Nearest C-alpha in B",
+      s2Struct: "TM-align pair",
+      s1Plm: "Max EBA Z in B",
+      s2Plm: "Local pLM alignment",
+      plmEmpty: "pLM layer is inactive or computing…",
+      xAxis: (idA: string) => `Residue position in Protein A (${idA})`,
+      tipHead: (aa: string, rn: number) => `Position A: ${aa}${rn}`,
+      tipBody: (bMax: string, sSim: string, dNear: string, eba: string) =>
+        `Max BLOSUM62: <b>${bMax}</b> | 3D proximity: <b>${sSim}</b> (${dNear} Å) | Max pLM EBA Z: <b>${eba}</b>`,
+    },
+
+    summaryText: {
+      l1: "1. Sequence (BLOSUM62)",
+      m1: "Global sequence identity (vs. shorter)",
+      i1: "Full-length sequence identity",
+      m2: "Local sequence identity (Smith-Waterman)",
+      i2: (score: number, sim: number) => `Score ${score.toFixed(1)}, similarity ${sim.toFixed(1)}%`,
+      l1fao: "1. Sequence (FAO/WHO)",
+      m3: "Max 80-AA window identity / longest exact match",
+      i3: (pos: boolean, cnt6: number) =>
+        `${pos ? "MEETS FAO/WHO (>=35%)" : "BELOW FAO/WHO (<35%)"}; 6-AA matches: ${cnt6}`,
+      l2: "2. 3D Structure (TM-align)",
+      m4: "TM-score (max / norm. A / norm. B)",
+      i4: (same: boolean) => (same ? "Same 3D fold (>= 0.5)" : "Different global 3D fold (< 0.5)"),
+      m5: "RMSD / aligned length / 3D seq. identity",
+      i5: "Mean C-alpha deviation after superposition",
+      l3: "3. pLM (ESM-2)",
+      m6: "Global cosine similarity (mean-pooled)",
+      l3eba: "3. pLM (ESM-2 / EBA)",
+      m7: "Local pLM alignment (length / EBA Z / cosine)",
+      i7: (spanA: string, spanB: string, ident: number) =>
+        `Span A ${spanA}, B ${spanB} (seq. identity ${ident.toFixed(1)}%)`,
+      lCross: "Cross-layer",
+      m8: "Correlation: pLM EBA Z-score vs. 3D proximity",
+      i8: "Agreement of language model with 3D geometry",
+      lEpi: "Protein A Epitopes",
+      m9: "Epitope 3D RMSD / fraction <= 3 Å",
+      i9: (aligned: number, total: number) => `Aligned ${aligned} of ${total} epitope residues`,
+    },
+
+    interp: {
+      crypticBadge: "CRYPTIC 3D SIMILARITY",
+      crypticText:
+        "According to FAO/WHO rules (< 35% in 80 AA) these proteins are sequence-divergent, yet 3D structure (TM-score >= 0.5) confirms a shared spatial fold. Inspect surface epitopes and candidate shared motifs below.",
+      familyBadge: "CONSERVED FAMILY ACROSS ALL LAYERS",
+      familyText:
+        "The proteins share high sequence and 3D structural similarity. To evaluate clinical cross-reactivity vs. tolerance (e.g., donkey/camel vs. cow milk), focus on local substitutions within the epitope loops.",
+      plmBadge: "LOCAL pLM MOTIF WITHOUT GLOBAL 3D FOLD",
+      plmText:
+        "Global 3D fold differs (or the protein is intrinsically disordered), yet the ESM-2 language model detects locally conserved sequence-biochemical motifs.",
+      lowBadge: "LOW GLOBAL SIMILARITY",
+      lowText:
+        "Low global similarity across layers; inspect individual local motifs in the table below if relevant.",
+    },
+
+    footerHtml:
+      'Project <strong>protein-pair-compare</strong> • All computations run locally in your browser (fetching from UniProt, AlphaFold DB, RCSB PDB, and Hugging Face ONNX). For larger models (<code>esm2_t33_650M</code>) and batch screening, use the <a href="https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb" target="_blank" rel="noopener noreferrer">Google Colab notebook</a>.',
+  },
+} as const;

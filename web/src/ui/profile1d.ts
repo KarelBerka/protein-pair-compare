@@ -1,8 +1,10 @@
 import type { PlmLayerResult, ProteinData, SequenceLayerResult, StructureLayerResult } from "../bio/types";
+import { I18N, type Lang } from "./i18n";
 
 export interface Profile1dController {
   redraw: (hoverIdx?: number | null) => void;
   setPlm: (plmRes: PlmLayerResult | null) => void;
+  setLang: (lang: Lang) => void;
 }
 
 export function renderProfile1d(
@@ -14,8 +16,10 @@ export function renderProfile1d(
   structRes: StructureLayerResult,
   initialPlmRes: PlmLayerResult | null,
   epitopeSetA: Set<number>,
+  initialLang: Lang = "cs",
 ): Profile1dController {
   let plmRes = initialPlmRes;
+  let lang: Lang = initialLang;
   const la = protA.seq.length;
   const lb = protB.seq.length;
 
@@ -126,11 +130,12 @@ export function renderProfile1d(
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, cssWidth, cssHeight);
 
+    const pt = I18N[lang].profText;
     ctx.fillStyle = "#0f172a";
     ctx.font = "600 13px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(
-      `Profil podobnosti podél Protein A (${protA.id}) vůči ${protB.id}${epitopeSetA.size > 0 ? " (zlatě = zvýrazněné epitopy)" : ""}`,
+      pt.title(protA.id, protB.id, epitopeSetA.size > 0),
       padLeft + trackW / 2,
       20,
     );
@@ -151,30 +156,30 @@ export function renderProfile1d(
 
     const tracks = [
       {
-        label: "BLOSUM62",
+        label: pt.ySeq,
         yMin: -4,
         yMax: 11,
         ticks: [-2, 0, 4, 8],
-        series1: { data: blosumMax, color: "#4682b4", alpha: 0.48, lw: 1.4, name: "Max. BLOSUM62 v B" },
-        series2: { data: blosumAln, color: "#1e3a8a", alpha: 1, lw: 2.0, name: "Zarovnaná pozice (SW)" },
+        series1: { data: blosumMax, color: "#4682b4", alpha: 0.48, lw: 1.4, name: pt.s1Seq },
+        series2: { data: blosumAln, color: "#1e3a8a", alpha: 1, lw: 2.0, name: pt.s2Seq },
         refLine: null as number | null,
       },
       {
-        label: "3D blízkost (0–1)",
+        label: pt.yStruct,
         yMin: 0,
         yMax: 1.05,
         ticks: [0, 0.25, 0.5, 0.75, 1.0],
-        series1: { data: structNearest, color: "#3cb371", alpha: 0.5, lw: 1.4, name: "Nejbližší C-alfa v B" },
-        series2: { data: structAln, color: "#065f46", alpha: 1, lw: 2.0, name: "TM-align pár" },
+        series1: { data: structNearest, color: "#3cb371", alpha: 0.5, lw: 1.4, name: pt.s1Struct },
+        series2: { data: structAln, color: "#065f46", alpha: 1, lw: 2.0, name: pt.s2Struct },
         refLine: 0.5,
       },
       {
-        label: "pLM EBA Z",
+        label: pt.yPlm,
         yMin: ebaMin,
         yMax: ebaMaxVal,
         ticks: [0, 2, 4],
-        series1: { data: ebaMax, color: "#da70d6", alpha: 0.55, lw: 1.4, name: "Max. EBA Z v B" },
-        series2: { data: ebaAln, color: "#6b21a8", alpha: 1, lw: 2.0, name: "Lokální pLM zarovnání" },
+        series1: { data: ebaMax, color: "#da70d6", alpha: 0.55, lw: 1.4, name: pt.s1Plm },
+        series2: { data: ebaAln, color: "#6b21a8", alpha: 1, lw: 2.0, name: pt.s2Plm },
         refLine: 2.0,
       },
     ];
@@ -228,7 +233,7 @@ export function renderProfile1d(
         ctx.fillStyle = "#64748b";
         ctx.font = "12px system-ui, -apple-system, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("pLM vrstva není aktivní nebo se počítá…", padLeft + trackW / 2, yTop + trackH / 2);
+        ctx.fillText(pt.plmEmpty, padLeft + trackW / 2, yTop + trackH / 2);
       } else {
         drawPolyline(ctx, t.series1.data, yTop, t.yMin, t.yMax, t.series1.color, t.series1.lw, t.series1.alpha);
         drawPolyline(ctx, t.series2.data, yTop, t.yMin, t.yMax, t.series2.color, t.series2.lw, t.series2.alpha);
@@ -296,7 +301,7 @@ export function renderProfile1d(
     }
     ctx.fillStyle = "#475569";
     ctx.font = "11px system-ui, -apple-system, sans-serif";
-    ctx.fillText(`Pozice rezidua v Protein A (${protA.id})`, padLeft + trackW / 2, bottomY + 32);
+    ctx.fillText(pt.xAxis(protA.id), padLeft + trackW / 2, bottomY + 32);
   };
 
   draw(null);
@@ -317,11 +322,12 @@ export function renderProfile1d(
     const sSim = structNearest[idx].toFixed(2);
     const dNear = structRes.nearestDist1d[idx].toFixed(2);
     const ebaStr = !Number.isNaN(ebaMax[idx]) ? ebaMax[idx].toFixed(2) : "—";
-    const isEpi = epitopeSetA.has(protA.resnums[idx]) ? " • Epitop A" : "";
+    const pt = I18N[lang].profText;
+    const isEpi = epitopeSetA.has(protA.resnums[idx]) ? I18N[lang].matTitles.tipEpi : "";
     tooltipEl.style.display = "block";
     tooltipEl.innerHTML = `
-      <strong>Pozice A: ${protA.seq[idx]}${protA.resnums[idx]}</strong>${isEpi}<br/>
-      Max BLOSUM62: <b>${bMax}</b> | 3D blízkost: <b>${sSim}</b> (${dNear} Å) | Max pLM EBA Z: <b>${ebaStr}</b>
+      <strong>${pt.tipHead(protA.seq[idx], protA.resnums[idx])}</strong>${isEpi}<br/>
+      ${pt.tipBody(bMax, sSim, dNear, ebaStr)}
     `;
   };
 
@@ -335,6 +341,10 @@ export function renderProfile1d(
     setPlm: (nextPlm) => {
       plmRes = nextPlm;
       rebuildPlmTracks();
+      draw(null);
+    },
+    setLang: (nextLang) => {
+      lang = nextLang;
       draw(null);
     },
   };

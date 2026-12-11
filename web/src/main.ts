@@ -7,26 +7,30 @@ import type { MotifRow, PlmLayerResult, ProteinData, SequenceLayerResult, Struct
 import {
   buildInterpretation,
   buildSummaryRows,
+  downloadCanvasPng,
+  downloadText,
   exportMotifsCsv,
   exportSummaryCsv,
   formatSuperposedPdbPair,
-  downloadCanvasPng,
-  downloadText,
   type SummaryRow,
 } from "./ui/export";
+import { I18N, detectInitialLang, saveLang, type Lang } from "./ui/i18n";
 import { renderSimilarityMatrices, type MatricesController } from "./ui/matrices";
-import { PRESET_PAIRS } from "./ui/presets";
+import { LOCALIZED_PRESETS, getPresetsForLang } from "./ui/presets";
 import { renderProfile1d, type Profile1dController } from "./ui/profile1d";
 import { createViewer3D, type Viewer3DController } from "./ui/viewer3d";
 import type { WorkerRequest, WorkerResponse } from "./workers/plm.worker";
 
 interface UploadedStruct {
   name: string;
+  sizeKb: number;
   text: string;
 }
 
 const el = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
+const langCsBtn = el<HTMLButtonElement>("lang-cs-btn");
+const langEnBtn = el<HTMLButtonElement>("lang-en-btn");
 const presetBar = el<HTMLDivElement>("preset-bar");
 const form = el<HTMLFormElement>("compare-form");
 const protAIdInput = el<HTMLInputElement>("prot-a-id");
@@ -55,8 +59,10 @@ const resultsRoot = el<HTMLDivElement>("results-root");
 const infoGrid = el<HTMLDivElement>("protein-info-grid");
 const interpBanner = el<HTMLDivElement>("interpretation-banner");
 const kpiGrid = el<HTMLDivElement>("kpi-grid");
+const summaryTheadRow = el<HTMLTableRowElement>("summary-thead-row");
 const summaryTbody = el<HTMLTableSectionElement>("summary-table").querySelector("tbody")!;
 const motifsStatus = el<HTMLDivElement>("motifs-status");
+const motifsTheadRow = el<HTMLTableRowElement>("motifs-thead-row");
 const motifsTbody = el<HTMLTableSectionElement>("motifs-table").querySelector("tbody")!;
 
 const viewerContainer = el<HTMLDivElement>("viewer3d-container");
@@ -76,9 +82,10 @@ const matricesTooltip = el<HTMLDivElement>("matrices-tooltip");
 const profileCanvas = el<HTMLCanvasElement>("profile-canvas");
 const profileTooltip = el<HTMLDivElement>("profile-tooltip");
 
+let currentLang: Lang = detectInitialLang();
 let uploadedA: UploadedStruct | null = null;
 let uploadedB: UploadedStruct | null = null;
-let activePresetId = PRESET_PAIRS[0].id;
+let activePresetId: string | null = LOCALIZED_PRESETS[0].id;
 let activeRunId = 0;
 
 let plmWorker: Worker | null = null;
@@ -95,13 +102,27 @@ let lastState: {
   summaryRows: SummaryRow[];
   epitopeSetA: Set<number>;
   activeMotif: MotifRow | null;
+  modelNameUsed: string;
+  plmErrorMsg?: string;
 } | null = null;
+
+function t() {
+  return I18N[currentLang];
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
 
 function setStatus(message: string, percent?: number): void {
   statusBox.hidden = false;
   statusText.textContent = message;
   if (typeof percent === "number") {
-    statusPct.textContent = `${percent} %`;
+    statusPct.textContent = `${percent}${currentLang === "cs" ? " %" : "%"}`;
     progressFill.style.width = `${Math.max(0, Math.min(100, percent))}%`;
   } else {
     statusPct.textContent = "";
@@ -120,14 +141,15 @@ function clearError(): void {
 
 function renderPresets(): void {
   presetBar.innerHTML = "";
-  for (const preset of PRESET_PAIRS) {
+  const presets = getPresetsForLang(currentLang);
+  for (const preset of presets) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `preset-btn${preset.id === activePresetId ? " active" : ""}`;
     btn.title = preset.description;
     btn.innerHTML = `
-      <span class="preset-badge">${preset.badge}</span>
-      <span class="preset-title">${preset.shortLabel}</span>
+      <span class="preset-badge">${escapeHtml(preset.badge)}</span>
+      <span class="preset-title">${escapeHtml(preset.shortLabel)}</span>
     `;
     btn.addEventListener("click", () => {
       activePresetId = preset.id;
@@ -140,8 +162,8 @@ function renderPresets(): void {
       uploadedB = null;
       protAFileInput.value = "";
       protBFileInput.value = "";
-      protAFileName.textContent = "Žádný soubor (stáhne se automaticky)";
-      protBFileName.textContent = "Žádný soubor (stáhne se automaticky)";
+      protAFileName.textContent = t().noFile;
+      protBFileName.textContent = t().noFile;
       renderPresets();
     });
     presetBar.appendChild(btn);
@@ -157,12 +179,13 @@ async function handleFileSelect(
   const file = input.files?.[0];
   if (!file) {
     assign(null);
-    labelEl.textContent = "Žádný soubor (stáhne se automaticky)";
+    labelEl.textContent = t().noFile;
     return;
   }
   const text = await file.text();
-  assign({ name: file.name, text });
-  labelEl.textContent = `Načteno: ${file.name} (${Math.round(file.size / 1024)} kB)`;
+  const sizeKb = Math.round(file.size / 1024);
+  assign({ name: file.name, sizeKb, text });
+  labelEl.textContent = t().loadedFile(file.name, sizeKb);
   if (!idInput.value.trim()) {
     idInput.value = file.name.replace(/\.(pdb|cif|mmcif|ent)$/i, "");
   }
@@ -187,21 +210,22 @@ function meanPlddt(arr: Float64Array): number {
 }
 
 function renderProteinInfo(protA: ProteinData, protB: ProteinData): void {
+  const tr = t();
   const cards = [
-    { role: "Protein A (referenční)", p: protA },
-    { role: "Protein B (porovnávaný)", p: protB },
+    { role: tr.roleA, p: protA },
+    { role: tr.roleB, p: protB },
   ];
   infoGrid.innerHTML = cards
     .map(
       ({ role, p }) => `
       <div class="info-card">
-        <h3>${role}: ${escapeHtml(p.label)}</h3>
+        <h3>${escapeHtml(role)}: ${escapeHtml(p.label)}</h3>
         <dl class="info-meta">
-          <dt>Zdroj:</dt><dd>${escapeHtml(p.source)}</dd>
-          <dt>Organismus:</dt><dd>${escapeHtml(p.organism)}</dd>
-          <dt>Řetězec / délka:</dt><dd>${escapeHtml(p.chainId)} • <b>${p.seq.length} AA</b></dd>
-          <dt>Signální peptid:</dt><dd>${p.trimmedSignalLen ? `odstraněno ${p.trimmedSignalLen} AA` : "Ne"}</dd>
-          <dt>Prům. pLDDT / B:</dt><dd>${meanPlddt(p.plddt).toFixed(1)}</dd>
+          <dt>${escapeHtml(tr.metaSource)}</dt><dd>${escapeHtml(p.source)}</dd>
+          <dt>${escapeHtml(tr.metaOrganism)}</dt><dd>${escapeHtml(p.organism)}</dd>
+          <dt>${escapeHtml(tr.metaChainLen)}</dt><dd>${escapeHtml(p.chainId)} • <b>${p.seq.length} AA</b></dd>
+          <dt>${escapeHtml(tr.metaSignal)}</dt><dd>${p.trimmedSignalLen ? escapeHtml(tr.metaSignalRemoved(p.trimmedSignalLen)) : escapeHtml(tr.metaNo)}</dd>
+          <dt>${escapeHtml(tr.metaPlddt)}</dt><dd>${meanPlddt(p.plddt).toFixed(1)}</dd>
         </dl>
       </div>
     `,
@@ -209,20 +233,14 @@ function renderProteinInfo(protA: ProteinData, protB: ProteinData): void {
     .join("");
 }
 
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 function renderSummaryAndKpis(
   seqRes: SequenceLayerResult,
   structRes: StructureLayerResult,
   plmRes: PlmLayerResult | null,
 ): SummaryRow[] {
-  const interp = buildInterpretation(seqRes, structRes, plmRes);
+  const tr = t();
+  const pctSuffix = currentLang === "cs" ? " %" : "%";
+  const interp = buildInterpretation(seqRes, structRes, plmRes, currentLang);
   interpBanner.className = `interpretation-banner tone-${interp.tone}`;
   interpBanner.innerHTML = `
     <div class="interp-badge">${escapeHtml(interp.badge)}</div>
@@ -234,33 +252,38 @@ function renderSummaryAndKpis(
       ? `${structRes.epitopeStats.epitopeRmsdA.toFixed(2)} Å`
       : "—";
   const epiSub = structRes.epitopeStats
-    ? `${structRes.epitopeStats.epitopeAlignedRes}/${structRes.epitopeStats.epitopeTotalRes} rez. (${structRes.epitopeStats.epitopeWithin3APct.toFixed(0)} % <= 3 Å)`
-    : "Epitopy nezadány";
+    ? tr.kpiEpiSub(
+        structRes.epitopeStats.epitopeAlignedRes,
+        structRes.epitopeStats.epitopeTotalRes,
+        structRes.epitopeStats.epitopeWithin3APct,
+      )
+    : tr.kpiEpiNone;
 
   kpiGrid.innerHTML = `
     <div class="kpi-card">
-      <div class="kpi-label">Sekvenční identita</div>
-      <div class="kpi-val" style="color: var(--seq-color)">${seqRes.globalIdentityMinlenPct.toFixed(1)} %</div>
-      <div class="kpi-sub">FAO/WHO 80-AA: ${seqRes.fao80.max80aaIdentityPct.toFixed(1)} % (${seqRes.fao80.faoWho80aaPositive ? "POZ." : "neg."})</div>
+      <div class="kpi-label">${escapeHtml(tr.kpiSeqLabel)}</div>
+      <div class="kpi-val" style="color: var(--seq-color)">${seqRes.globalIdentityMinlenPct.toFixed(1)}${pctSuffix}</div>
+      <div class="kpi-sub">${escapeHtml(tr.kpiSeqSub(seqRes.fao80.max80aaIdentityPct, seqRes.fao80.faoWho80aaPositive))}</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">3D TM-score (max)</div>
+      <div class="kpi-label">${escapeHtml(tr.kpiTmLabel)}</div>
       <div class="kpi-val" style="color: var(--struct-color)">${structRes.tmMax.toFixed(3)}</div>
-      <div class="kpi-sub">RMSD ${structRes.rmsdA.toFixed(2)} Å • ${structRes.alignedLen} AA</div>
+      <div class="kpi-sub">${escapeHtml(tr.kpiTmSub(structRes.rmsdA, structRes.alignedLen))}</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">pLM EBA Z-skóre (lokální)</div>
+      <div class="kpi-label">${escapeHtml(tr.kpiPlmLabel)}</div>
       <div class="kpi-val" style="color: var(--plm-color)">${plmRes ? plmRes.plmMeanEba.toFixed(2) : "…"}</div>
-      <div class="kpi-sub">${plmRes ? `r vs 3D = ${Number.isNaN(plmRes.corrEbaStruct) ? "N/A" : plmRes.corrEbaStruct.toFixed(3)}` : "Čeká na ESM-2 / vypnuto"}</div>
+      <div class="kpi-sub">${escapeHtml(plmRes ? tr.kpiPlmCorr(plmRes.corrEbaStruct) : tr.kpiPlmWaiting)}</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">3D RMSD epitopů A</div>
+      <div class="kpi-label">${escapeHtml(tr.kpiEpiLabel)}</div>
       <div class="kpi-val" style="color: var(--epi-color)">${epiVal}</div>
-      <div class="kpi-sub">${epiSub}</div>
+      <div class="kpi-sub">${escapeHtml(epiSub)}</div>
     </div>
   `;
 
-  const rows = buildSummaryRows(seqRes, structRes, plmRes);
+  summaryTheadRow.innerHTML = tr.summaryCols.map((c) => `<th>${escapeHtml(c)}</th>`).join("");
+  const rows = buildSummaryRows(seqRes, structRes, plmRes, currentLang);
   summaryTbody.innerHTML = rows
     .map(
       (r) => `
@@ -282,26 +305,31 @@ function updateViewerLegend(
   epitopeSetA: Set<number>,
   activeMotif: MotifRow | null,
 ): void {
+  const tr = t();
   const parts = [
-    `<span><span class="legend-dot" style="background:#2563eb"></span>Protein A: <b>${escapeHtml(protA.id)}</b></span>`,
-    `<span><span class="legend-dot" style="background:#94a3b8"></span>Protein B: <b>${escapeHtml(protB.id)}</b></span>`,
+    `<span><span class="legend-dot" style="background:#2563eb"></span>${escapeHtml(tr.legendProtA)}: <b>${escapeHtml(protA.id)}</b></span>`,
+    `<span><span class="legend-dot" style="background:#94a3b8"></span>${escapeHtml(tr.legendProtB)}: <b>${escapeHtml(protB.id)}</b></span>`,
   ];
   if (epitopeSetA.size > 0) {
-    parts.push(`<span><span class="legend-dot" style="background:#dc2626"></span>Epitopy A (${epitopeSetA.size} rez.)</span>`);
+    parts.push(`<span><span class="legend-dot" style="background:#dc2626"></span>${escapeHtml(tr.legendEpiA(epitopeSetA.size))}</span>`);
   }
   if (activeMotif) {
     parts.push(
-      `<span><span class="legend-dot" style="background:#ea580c"></span>Motiv #${activeMotif.rank} A (${escapeHtml(activeMotif.spanA)})</span>`,
-      `<span><span class="legend-dot" style="background:#be185d"></span>Motiv #${activeMotif.rank} B (${escapeHtml(activeMotif.spanB)})</span>`,
+      `<span><span class="legend-dot" style="background:#ea580c"></span>${escapeHtml(tr.legendMotifA(activeMotif.rank, activeMotif.spanA))}</span>`,
+      `<span><span class="legend-dot" style="background:#be185d"></span>${escapeHtml(tr.legendMotifB(activeMotif.rank, activeMotif.spanB))}</span>`,
     );
   }
   viewerLegend.innerHTML = parts.join("");
 }
 
 function renderMotifsTable(plmRes: PlmLayerResult | null, statusMsg?: string): void {
+  const tr = t();
+  const pctSuffix = currentLang === "cs" ? " %" : "%";
+  motifsTheadRow.innerHTML = tr.motifsCols.map((c) => `<th>${escapeHtml(c)}</th>`).join("");
   motifsTbody.innerHTML = "";
+
   if (!plmRes) {
-    motifsStatus.textContent = statusMsg ?? "pLM vrstva zatím nebyla spočítána.";
+    motifsStatus.textContent = statusMsg ?? tr.motifsNotComputed;
     exportMotifsBtn.disabled = true;
     return;
   }
@@ -309,14 +337,15 @@ function renderMotifsTable(plmRes: PlmLayerResult | null, statusMsg?: string): v
   exportMotifsBtn.disabled = plmRes.motifs.length === 0;
   const kindNote =
     plmRes.embeddingKind === "last_hidden_state"
-      ? `hidden state (${plmRes.embeddingDim}-dim)`
-      : `ONNX MLM log-odds profil (${plmRes.embeddingDim}-dim)`;
-  motifsStatus.textContent = `Model ${plmRes.modelName} • ${kindNote} • ${plmRes.backend}. Kliknutím na řádek zvýrazníte motiv v 3D náhledu.`;
+      ? tr.kindHidden(plmRes.embeddingDim)
+      : tr.kindLogits(plmRes.embeddingDim);
+  motifsStatus.textContent = tr.motifsMetaLine(plmRes.modelName, kindNote, plmRes.backend);
 
   plmRes.motifs.forEach((m, idx) => {
-    const tr = document.createElement("tr");
-    if (idx === 0) tr.classList.add("active-row");
-    tr.innerHTML = `
+    const isActive = lastState?.activeMotif ? lastState.activeMotif.rank === m.rank : idx === 0;
+    const trEl = document.createElement("tr");
+    if (isActive) trEl.classList.add("active-row");
+    trEl.innerHTML = `
       <td><b>${m.rank}</b></td>
       <td>${escapeHtml(m.spanA)}</td>
       <td><code>${escapeHtml(m.seqA)}</code></td>
@@ -324,13 +353,13 @@ function renderMotifsTable(plmRes: PlmLayerResult | null, statusMsg?: string): v
       <td><code>${escapeHtml(m.seqB)}</code></td>
       <td><b>${m.meanEbaZ.toFixed(2)}</b></td>
       <td>${m.meanCos.toFixed(3)}</td>
-      <td>${m.seqIdentityPct.toFixed(1)} %</td>
+      <td>${m.seqIdentityPct.toFixed(1)}${pctSuffix}</td>
       <td>${m.meanDistA.toFixed(2)} Å</td>
       <td>${escapeHtml(m.epitopeOverlap)}</td>
     `;
-    tr.addEventListener("click", () => {
+    trEl.addEventListener("click", () => {
       motifsTbody.querySelectorAll("tr").forEach((row) => row.classList.remove("active-row"));
-      tr.classList.add("active-row");
+      trEl.classList.add("active-row");
       if (lastState && viewerCtrl) {
         lastState.activeMotif = m;
         viewerCtrl.applyHighlights({
@@ -341,9 +370,112 @@ function renderMotifsTable(plmRes: PlmLayerResult | null, statusMsg?: string): v
         updateViewerLegend(lastState.protA, lastState.protB, lastState.epitopeSetA, m);
       }
     });
-    motifsTbody.appendChild(tr);
+    motifsTbody.appendChild(trEl);
   });
 }
+
+function applyLanguage(nextLang: Lang): void {
+  const prevLang = currentLang;
+  currentLang = nextLang;
+  saveLang(nextLang);
+  document.documentElement.lang = nextLang;
+  const tr = t();
+  document.title = tr.docTitle;
+
+  langCsBtn.classList.toggle("active", nextLang === "cs");
+  langCsBtn.setAttribute("aria-pressed", String(nextLang === "cs"));
+  langEnBtn.classList.toggle("active", nextLang === "en");
+  langEnBtn.setAttribute("aria-pressed", String(nextLang === "en"));
+
+  el("hero-eyebrow").textContent = tr.eyebrow;
+  el("hero-title").textContent = tr.heroTitle;
+  el("hero-subtitle").textContent = tr.heroSubtitle;
+  el("colab-btn").textContent = tr.openColab;
+
+  el("presets-heading").textContent = tr.presetsHeading;
+  el("presets-hint").textContent = tr.presetsHint;
+
+  el("inputs-heading").textContent = tr.inputsHeading;
+  el("inputs-hint").innerHTML = tr.inputsHintHtml;
+  el("prot-a-heading").textContent = tr.protAHeading;
+  el("prot-b-heading").textContent = tr.protBHeading;
+  document.querySelectorAll<HTMLElement>('[data-i18n="labelIdent"]').forEach((n) => {
+    n.textContent = tr.labelIdent;
+  });
+  document.querySelectorAll<HTMLElement>('[data-i18n="labelLocalFile"]').forEach((n) => {
+    n.textContent = tr.labelLocalFile;
+  });
+  el("label-prot-a-name").textContent = tr.labelProtAName;
+  el("label-prot-b-name").textContent = tr.labelProtBName;
+  protAFileName.textContent = uploadedA ? tr.loadedFile(uploadedA.name, uploadedA.sizeKb) : tr.noFile;
+  protBFileName.textContent = uploadedB ? tr.loadedFile(uploadedB.name, uploadedB.sizeKb) : tr.noFile;
+
+  el("label-epitopes-a").textContent = tr.labelEpitopesA;
+  el("label-motif-window").textContent = tr.labelMotifWindow;
+  el("label-plm-model").textContent = tr.labelPlmModel;
+  el<HTMLOptionElement>("opt-t6").textContent = tr.modelOpts.t6;
+  el<HTMLOptionElement>("opt-t12").textContent = tr.modelOpts.t12;
+  el<HTMLOptionElement>("opt-t30").textContent = tr.modelOpts.t30;
+  el<HTMLOptionElement>("opt-off").textContent = tr.modelOpts.off;
+  el("label-trim-signal").textContent = tr.labelTrimSignal;
+  runBtn.textContent = tr.runBtn;
+
+  el("sec-info-heading").textContent = tr.secInfoHeading;
+  el("sec-summary-heading").textContent = tr.secSummaryHeading;
+  exportSummaryBtn.textContent = tr.exportSummaryBtn;
+  el("sec-viewer-heading").textContent = tr.secViewerHeading;
+  el("label-toggle-epitopes").textContent = tr.toggleEpitopes;
+  el("label-toggle-motif").textContent = tr.toggleMotif;
+  reset3dBtn.textContent = tr.reset3dBtn;
+  downloadPdbBtn.textContent = tr.downloadPdbBtn;
+
+  el("sec-motifs-heading").textContent = tr.secMotifsHeading;
+  el("sec-motifs-hint").textContent = tr.secMotifsHint;
+  exportMotifsBtn.textContent = tr.exportMotifsBtn;
+
+  el("sec-matrices-heading").textContent = tr.secMatricesHeading;
+  el("sec-matrices-hint").textContent = tr.secMatricesHint;
+  downloadMatricesBtn.textContent = tr.downloadMatricesBtn;
+
+  el("sec-profile-heading").textContent = tr.secProfileHeading;
+  el("sec-profile-hint").textContent = tr.secProfileHint;
+  downloadProfileBtn.textContent = tr.downloadProfileBtn;
+
+  el("footer-text").innerHTML = tr.footerHtml;
+
+  // If the current A/B names still match a preset in the previous language, update them smoothly
+  if (activePresetId) {
+    const preset = LOCALIZED_PRESETS.find((p) => p.id === activePresetId);
+    if (preset) {
+      if (protANameInput.value === preset[prevLang].proteinAName) {
+        protANameInput.value = preset[nextLang].proteinAName;
+      }
+      if (protBNameInput.value === preset[prevLang].proteinBName) {
+        protBNameInput.value = preset[nextLang].proteinBName;
+      }
+    }
+  }
+  renderPresets();
+
+  if (lastState) {
+    renderProteinInfo(lastState.protA, lastState.protB);
+    lastState.summaryRows = renderSummaryAndKpis(lastState.seqRes, lastState.structRes, lastState.plmRes);
+
+    let motifMsg: string | undefined;
+    if (!lastState.plmRes) {
+      if (lastState.plmErrorMsg) motifMsg = tr.motifsErrMsg(lastState.plmErrorMsg);
+      else if (lastState.modelNameUsed === "off") motifMsg = tr.motifsOffMsg;
+      else motifMsg = tr.motifsRunningMsg(lastState.modelNameUsed);
+    }
+    renderMotifsTable(lastState.plmRes, motifMsg);
+    updateViewerLegend(lastState.protA, lastState.protB, lastState.epitopeSetA, lastState.activeMotif);
+    matricesCtrl?.setLang(nextLang);
+    profileCtrl?.setLang(nextLang);
+  }
+}
+
+langCsBtn.addEventListener("click", () => applyLanguage("cs"));
+langEnBtn.addEventListener("click", () => applyLanguage("en"));
 
 function getWorker(): Worker {
   if (!plmWorker) {
@@ -360,6 +492,7 @@ async function runComparison(): Promise<void> {
   runBtn.disabled = true;
 
   try {
+    const tr = t();
     const protAId = protAIdInput.value.trim();
     const protAName = protANameInput.value.trim() || protAId;
     const protBId = protBIdInput.value.trim();
@@ -369,15 +502,14 @@ async function runComparison(): Promise<void> {
     const motifWindow = Math.max(4, Math.min(30, parseInt(motifWindowInput.value, 10) || 10));
     const modelName = plmModelSelect.value;
 
-    setStatus("Stahuji a parsuji 3D struktury (UniProt / AlphaFold / RCSB)…", 15);
+    setStatus(tr.statusFetching, 15);
     const [protA, protB] = await Promise.all([
       loadProtein(protAId, protAName, { trimSignal, uploadedFile: uploadedA }),
       loadProtein(protBId, protBName, { trimSignal, uploadedFile: uploadedB }),
     ]);
     if (runId !== activeRunId) return;
 
-    setStatus("Počítám Vrstvu 1 (BLOSUM62 + FAO/WHO) a Vrstvu 2 (TM-align)…", 45);
-    // Let UI paint before synchronous TM-align (~100-200 ms)
+    setStatus(t().statusSeqStruct, 45);
     await new Promise((r) => setTimeout(r, 15));
     if (runId !== activeRunId) return;
 
@@ -387,12 +519,20 @@ async function runComparison(): Promise<void> {
     resultsRoot.hidden = false;
     renderProteinInfo(protA, protB);
     const summaryRows = renderSummaryAndKpis(seqRes, structRes, null);
-    renderMotifsTable(
-      null,
-      modelName === "off"
-        ? "pLM analýza je vypnutá (přepněte model ESM-2 pro výpočet motivů)."
-        : `Spouštím ESM-2 model (${modelName}) v prohlížeči…`,
-    );
+
+    lastState = {
+      protA,
+      protB,
+      seqRes,
+      structRes,
+      plmRes: null,
+      summaryRows,
+      epitopeSetA,
+      activeMotif: null,
+      modelNameUsed: modelName,
+    };
+
+    renderMotifsTable(null, modelName === "off" ? t().motifsOffMsg : t().motifsRunningMsg(modelName));
 
     if (viewerCtrl) viewerCtrl.destroy();
     viewerCtrl = createViewer3D(viewerContainer, protA, protB, structRes, epitopeSetA);
@@ -412,6 +552,7 @@ async function runComparison(): Promise<void> {
       structRes,
       null,
       epitopeSetA,
+      currentLang,
     );
     profileCtrl = renderProfile1d(
       profileCanvas,
@@ -422,26 +563,16 @@ async function runComparison(): Promise<void> {
       structRes,
       null,
       epitopeSetA,
+      currentLang,
     );
 
-    lastState = {
-      protA,
-      protB,
-      seqRes,
-      structRes,
-      plmRes: null,
-      summaryRows,
-      epitopeSetA,
-      activeMotif: null,
-    };
-
     if (modelName === "off") {
-      setStatus("Hotovo (Vrstvy 1 a 2 dokončeny; pLM je vypnutý).", 100);
+      setStatus(t().statusDoneNoPlm, 100);
       runBtn.disabled = false;
       return;
     }
 
-    setStatus(`Inicializuji pLM Worker (${modelName})…`, 55);
+    setStatus(t().statusInitWorker(modelName), 55);
     const worker = getWorker();
 
     await new Promise<void>((resolve) => {
@@ -458,9 +589,10 @@ async function runComparison(): Promise<void> {
         worker.removeEventListener("message", onMessage);
 
         if (msg.type === "error") {
-          renderMotifsTable(null, `ESM-2 chyba: ${msg.error}`);
-          showError(`pLM výpočet (ESM-2) selhal: ${msg.error}. Sekvenční a 3D analýza zůstává platná.`);
-          setStatus("Dokončeno s chybou v pLM vrstvě.", 100);
+          if (lastState) lastState.plmErrorMsg = msg.error;
+          renderMotifsTable(null, t().motifsErrMsg(msg.error));
+          showError(t().statusPlmErr(msg.error));
+          setStatus(t().statusDonePlmErr, 100);
           resolve();
           return;
         }
@@ -486,15 +618,13 @@ async function runComparison(): Promise<void> {
           epitopeSetA,
         });
 
-        const updatedRows = renderSummaryAndKpis(seqRes, structRes, plmRes);
-        renderMotifsTable(plmRes);
         const topMotif = plmRes.motifs[0] ?? null;
-
         if (lastState) {
           lastState.plmRes = plmRes;
-          lastState.summaryRows = updatedRows;
           lastState.activeMotif = topMotif;
+          lastState.summaryRows = renderSummaryAndKpis(seqRes, structRes, plmRes);
         }
+        renderMotifsTable(plmRes);
 
         if (viewerCtrl) {
           viewerCtrl.applyHighlights({
@@ -507,7 +637,7 @@ async function runComparison(): Promise<void> {
         matricesCtrl?.setPlm(plmRes);
         profileCtrl?.setPlm(plmRes);
 
-        setStatus(`Hotovo (všechny 3 vrstvy dokončeny • ${msg.backend}).`, 100);
+        setStatus(t().statusDoneAll(msg.backend), 100);
         resolve();
       };
 
@@ -517,13 +647,14 @@ async function runComparison(): Promise<void> {
         modelName,
         seqA: protA.seq,
         seqB: protB.seq,
+        lang: currentLang,
       };
       worker.postMessage(req);
     });
   } catch (err) {
     if (runId === activeRunId) {
       showError(err instanceof Error ? err.message : String(err));
-      setStatus("Výpočet přerušen chybou.", 0);
+      setStatus(t().statusAborted, 0);
     }
   } finally {
     if (runId === activeRunId) {
@@ -562,18 +693,23 @@ reset3dBtn.addEventListener("click", () => viewerCtrl?.resetCamera());
 downloadPdbBtn.addEventListener("click", () => {
   if (!lastState) return;
   const pdb = formatSuperposedPdbPair(lastState.protA, lastState.protB, lastState.structRes);
-  downloadText(pdb, `superpozice_${lastState.protA.id}_vs_${lastState.protB.id}.pdb`);
+  downloadText(pdb, `superposition_${lastState.protA.id}_vs_${lastState.protB.id}.pdb`);
 });
 
 exportSummaryBtn.addEventListener("click", () => {
-  if (lastState) exportSummaryCsv(lastState.summaryRows);
+  if (lastState) exportSummaryCsv(lastState.summaryRows, currentLang);
 });
 
 exportMotifsBtn.addEventListener("click", () => {
-  if (lastState?.plmRes) exportMotifsCsv(lastState.plmRes.motifs);
+  if (lastState?.plmRes) exportMotifsCsv(lastState.plmRes.motifs, currentLang);
 });
 
-downloadMatricesBtn.addEventListener("click", () => downloadCanvasPng(matricesCanvas, "porovnani_3_matice.png"));
-downloadProfileBtn.addEventListener("click", () => downloadCanvasPng(profileCanvas, "porovnani_1d_profil.png"));
+downloadMatricesBtn.addEventListener("click", () => downloadCanvasPng(matricesCanvas, t().matricesPngName));
+downloadProfileBtn.addEventListener("click", () => downloadCanvasPng(profileCanvas, t().profilePngName));
 
-renderPresets();
+// Initialize default language (ensure preset default input names match initial detected lang)
+if (currentLang === "en") {
+  protANameInput.value = LOCALIZED_PRESETS[0].en.proteinAName;
+  protBNameInput.value = LOCALIZED_PRESETS[0].en.proteinBName;
+}
+applyLanguage(currentLang);
