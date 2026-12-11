@@ -1,51 +1,52 @@
-# Porovnání dvojice proteinů: Sekvence vs. 3D struktura vs. pLM (ESM-2)
+# protein-pair-compare: Pairwise Protein Comparison Across Sequence, 3D Structure, and pLM Embeddings
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Porovnani_Dvojice_Proteinu_Sekvence_Struktura_pLM.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Interaktivní Google Colab notebook pro souběžné porovnání dvojice proteinů na třech nezávislých úrovních a jejich zobrazení v sekvenčním prohlížeči ve stylu **PDBe-KB (ProtVista / Nightingale)** a plnoatomovém 3D překryvu:
+A self-contained Google Colab / Jupyter notebook for comparing any pair of proteins (**UniProt ID** via AlphaFold DB, **RCSB PDB ID + chain**, or custom `.pdb`/`.cif` upload) across three complementary analytical layers, paired with an interactive **PDBe-KB (ProtVista / Nightingale)-style** sequence & feature track viewer and full-atom 3D superposition.
 
-1. **Sekvenční podobnost (BLOSUM62 + pravidla FAO/WHO):** globální i lokální zarovnání (`Bio.Align.PairwiseAligner`), symetrický test klouzavého 80-AA okna ($\ge 35\,\%$ včetně interních mezer podle Codex Alimentarius) a vyhledání všech maximálních přesných peptidových shod ($\ge 6$ AA a $\ge 8$ AA).
-2. **3D strukturní podobnost a povrchové anotace (TM-align + DSSP + RSA):** prostorový překryv (`tmtools`), TM-skóre, RMSD, odhad sekundární struktury z páteřních H-vazeb (Kabsch–Sander), relativní povrchová dostupnost RSA (`ShrakeRupley`, MaxASA dle Tien et al. 2013) a vyhodnocení RMSD v oblasti známých epitopů.
-3. **pLM podobnost (ESM-2 + EBA Z-skóre):** per-residue embeddingy z proteinového jazykového modelu ESM-2 (včetně podpory proteinů delších než 1022 AA přes překryvná okna), globální kosinová podobnost, signálem zvýrazněná matice **EBA Z-skóre** (Pantolini et al., 2024), vektorizované lokální Smith–Waterman zarovnání a žebříček Top 5 kandidátních sdílených motivů (včetně jejich povrchové dostupnosti RSA).
-4. **Interaktivní sekvenční prohlížeč ve stylu PDBe-KB:** soběstačný HTML/SVG/JS widget (`sekvencni_prohlizec_pdbe_kb.html`) s navigační minimapou, zoomem, přepínáním zarovnání Protein B (3D / pLM / sekvence), sbalitelnými stopami všech metrik, synchronizovaným zaměřovačem, připínáním reziduí, vyhledáváním motivů a exportem do SVG.
+## Analytical Layers
 
----
+1. **Sequence Similarity (`BLOSUM62` + FAO/WHO Allergenicity Rules):**
+   - Global and local pairwise alignment (`Bio.Align.PairwiseAligner`).
+   - Symmetric sliding 80-AA window identity ($\ge 35\,\%$, gap-inclusive denominator per Codex Alimentarius) in both directions (`A → B` and `B → A`).
+   - Exhaustive search for maximal exact identical peptide matches ($\ge 6$ AA and $\ge 8$ AA).
+2. **3D Structural Similarity & Surface Annotations (`TM-align` + DSSP + RSA):**
+   - Rigid 3D superposition (`tmtools`), `TM-score` (normalized to both chains), Kabsch `RMSD`, and pairwise C$\alpha$ proximity matrix.
+   - Pure-NumPy Kabsch–Sander backbone H-bond secondary structure assignment (`H`, `G`, `E`, `C`).
+   - Relative Solvent Accessibility (`RSA %`) on the mature chain via `Bio.PDB.SASA.ShrakeRupley` (Tien et al., 2013 MaxASA), plus epitope-region 3D RMSD.
+3. **Protein Language Model Similarity (`ESM-2` + EBA Z-Score):**
+   - Per-residue embeddings from `ESM-2` (automatically supports proteins $> 1022$ AA via overlapping sliding windows with triangular center weighting and embedding caching).
+   - Signal-enhanced **EBA Z-score** matrix (Pantolini et al., *Bioinformatics* 2024), vectorized anti-diagonal Smith–Waterman local alignment (*pLM-BLAST* principle), and Top-5 shared candidate motif ranking (including mean 3D distance and surface RSA %).
+4. **Interactive PDBe-KB-Style Sequence & Feature Viewer:**
+   - Self-contained HTML/SVG/JS widget (`sequence_viewer_pdbe_kb.html`, zero external CDN dependencies) styled after PDBe-KB ProtVista / Nightingale.
+   - Features an interactive overview navigation minimap, scroll/brush zoom, paired Protein B sequence track switchable across `TM-align (3D)`, `pLM (ESM-2 EBA)`, `Sequence (global)`, and `Sequence (local SW)`, collapsible feature categories, cross-layer consensus heatmap (`Seq` / `3D` / `pLM`), synchronized crosshair & residue pin inspector, residue/motif search, and SVG export.
 
-### Pairwise Protein Comparison Across Sequence, 3D Structure, and pLM Embeddings
+## Quickstart
 
-A self-contained Google Colab / Jupyter notebook comparing any two proteins (UniProt ID via AlphaFold DB, RCSB PDB ID + chain, or custom `.pdb`/`.cif` upload) across three complementary layers:
+### 1. Google Colab (Recommended)
+Click the **Open in Colab** badge above (or upload `Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb` to [Google Colab](https://colab.research.google.com/)). Enabling a **T4 GPU** runtime speeds up ESM-2 inference, though CPU execution also works reliably.
 
-- **Sequence:** `BLOSUM62` global & local alignment, symmetric FAO/WHO / Codex Alimentarius 80-AA sliding-window identity ($\ge 35\,\%$, gap-inclusive denominator), and exact $\ge 6$/$\ge 8$ AA peptide matching.
-- **3D Structure & Surface:** `TM-align` superposition, `TM-score`, `RMSD`, pure-NumPy Kabsch–Sander secondary structure assignment, `ShrakeRupley` relative solvent accessibility (RSA %), and epitope-region RMSD.
-- **Protein Language Model (`ESM-2`):** per-residue embeddings (with overlapping windowing for proteins $> 1022$ AA), signal-enhanced **EBA Z-score** matrix, vectorized local Smith–Waterman alignment, and Top-5 shared motif ranking.
-- **Visualization:** Interactive **PDBe-KB (ProtVista / Nightingale)-style** sequence & feature track viewer (zoomable, searchable, exportable to SVG), 300-DPI comparative heatmaps & 1D profiles, and full-atom `py3Dmol` 3D superposition.
-
-## Rychlé spuštění / Quickstart
-
-### 1. Google Colab (doporučeno)
-Klikněte na odkaz **Open in Colab** výše (nebo nahrajte `Porovnani_Dvojice_Proteinu_Sekvence_Struktura_pLM.ipynb` přímo do [Google Colab](https://colab.research.google.com/)), případně zapněte běhové prostředí **T4 GPU** a spusťte všechny buňky.
-
-### 2. Lokální spuštění (Jupyter)
+### 2. Local Jupyter Execution
 ```bash
 python -m venv .venv
 # Linux/macOS: source .venv/bin/activate
 # Windows:     .venv\Scripts\activate
 pip install -r requirements.txt
-jupyter notebook Porovnani_Dvojice_Proteinu_Sekvence_Struktura_pLM.ipynb
+jupyter notebook Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb
 ```
 
-## Výstupy notebooku
-- `souhrn_metrik.csv` — souhrnná tabulka všech tří vrstev a epitopových statistik
-- `kandidatni_motivy.csv` — žebříček Top 5 kandidátních pLM motivů (včetně 3D vzdálenosti, sekvenční identity a průměrné RSA %)
-- `profil_po_reziduich.csv` — kompletní tabulka všech metrik po jednotlivých reziduích referenčního proteinu A
-- `sekvencni_prohlizec_pdbe_kb.html` — samostatný interaktivní sekvenční prohlížeč ve stylu PDBe-KB (lze otevřít v libovolném prohlížeči a exportovat do SVG)
-- `porovnani_3_matice.png` a `porovnani_1d_profil.png` — publikační grafy (300 DPI)
-- Interaktivní plnoatomový 3D překryv struktur v `py3Dmol` (včetně volitelného molekulového povrchu, postranních řetězců epitopů a Top-1 pLM motivu)
-- `batch_porovnani.csv` a `batch_mapa_podobnosti.png` — bonusové dávkové srovnání `1 vs. N`
+## Outputs
+- `metrics_summary.csv` — three-layer comparative summary table and epitope statistics
+- `candidate_motifs.csv` — Top-5 candidate shared pLM motifs (with 3D distance, sequence identity, and mean RSA %)
+- `per_residue_profile.csv` — full per-residue table along reference Protein A across all metrics
+- `sequence_viewer_pdbe_kb.html` — standalone interactive PDBe-KB-style sequence & feature viewer (with built-in SVG export)
+- `comparison_3_matrices.png` & `comparison_1d_profile.png` — publication-ready 300-DPI figures
+- Interactive full-atom 3D structural overlay in `py3Dmol` (with optional molecular surface, epitope sidechains, and Top-1 pLM motif)
+- `batch_comparison.csv` & `batch_similarity_map.png` — optional `1 vs. N` batch screening mode
 
-## Reference / Citace metod
-- **FAO/WHO (2001) & Codex Alimentarius (2003):** Evaluation of allergenicity of genetically modified foods (80-AA $\ge 35\,\%$ & exact peptide rules).
+## Method References
+- **FAO/WHO (2001) & Codex Alimentarius (2003):** Evaluation of allergenicity of genetically modified foods (80-AA $\ge 35\,\%$ & exact peptide criteria).
 - **Zhang, Y. & Skolnick, J. (2005):** TM-align: a protein structure alignment algorithm based on the TM-score. *Nucleic Acids Research*, 33(7), 2302–2309.
 - **Lin, Z. et al. (2023):** Evolutionary-scale prediction of atomic-level protein structure with a language model (ESM-2). *Science*, 379(6637), 1123–1130.
 - **Pantolini, L. et al. (2024):** Embedding-based alignment: combining protein language models with dynamic programming alignment to detect structural similarities in the twilight-zone (EBA). *Bioinformatics*, 40(1), btad786.

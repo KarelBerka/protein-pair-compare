@@ -7,8 +7,8 @@ authors:
     given-names: "Karel"
     affiliation: "Palacký University Olomouc"
 license: MIT
-version: "0.2.0"
-date-released: "2026-12-10"
+version: "0.2.1"
+date-released: "2026-12-11"
 repository-code: "https://github.com/KarelBerka/protein-pair-compare"
 keywords:
   - bioinformatics
