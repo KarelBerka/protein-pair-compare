@@ -1,21 +1,21 @@
 cff-version: 1.2.0
 title: "protein-pair-compare: Pairwise Protein Comparison Across Sequence, 3D Structure, and pLM Embeddings"
-message: "If you use this notebook or visualization widget in your research, please cite it as below."
+message: "If you use this package, notebook, or interactive viewer in your research, please cite it as below."
 type: software
 authors:
   - family-names: "Berka"
     given-names: "Karel"
     affiliation: "Palacký University Olomouc"
 license: MIT
-version: "0.2.1"
+version: "0.3.0"
 date-released: "2026-12-11"
 repository-code: "https://github.com/KarelBerka/protein-pair-compare"
 keywords:
   - bioinformatics
   - structural-biology
-  - allergenicity
-  - protein-language-models
-  - esm-2
+  - protein-comparison
   - tm-align
+  - esm-2
   - pdbe-kb
-  - protvista
+  - molstar
+  - allergenicity

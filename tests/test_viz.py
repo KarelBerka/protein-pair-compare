@@ -1,0 +1,82 @@
+"""Tests for PDBe-KB widget, unified PDBe Mol* HTML report, JS syntax, static plots, and notebook syntax."""
+
+from __future__ import annotations
+
+import ast
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from protein_pair_compare.pipeline import compare_proteins
+from protein_pair_compare.viz.molstar_report import PDBE_MOLSTAR_VERSION, build_molstar_report_html
+from protein_pair_compare.viz.pdbekb import build_pdbekb_widget_html
+
+
+def _validate_html_scripts_with_node(html: str, tmp_path: Path, prefix: str) -> None:
+    node_bin = shutil.which("node")
+    if not node_bin:
+        pytest.skip("Node.js not installed; skipping JS syntax check")
+    scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
+    assert len(scripts) >= 1, "Expected inline <script> blocks in HTML"
+    for idx, js in enumerate(scripts):
+        js_file = tmp_path / f"{prefix}_{idx}.js"
+        js_file.write_text(js, encoding="utf-8")
+        proc = subprocess.run([node_bin, "--check", str(js_file)], capture_output=True, text=True)
+        assert proc.returncode == 0, f"JS syntax error in {prefix}_{idx}.js:\n{proc.stderr}"
+
+
+def test_pdbekb_widget_no_plm_and_balanced_dom(helix_pair_pdbs, tmp_path: Path):
+    path_a, path_b = helix_pair_pdbs
+    res = compare_proteins(str(path_a), str(path_b), run_plm=False, highlight_regions_a="4-8", regions_label="Pocket")
+
+    inline_html = build_pdbekb_widget_html(res, standalone=False)
+    assert not inline_html.lstrip().startswith("<!DOCTYPE")
+    assert inline_html.count("<div") == inline_html.count("</div>")
+    assert "Pocket" in inline_html
+    assert '"hasAllergen": false' in inline_html
+    assert '"hasPlm": false' in inline_html
+
+    standalone_html = build_pdbekb_widget_html(res, standalone=True)
+    assert standalone_html.startswith("<!DOCTYPE html>")
+    _validate_html_scripts_with_node(standalone_html, tmp_path, "pdbekb_noplm")
+
+
+def test_unified_molstar_report_with_plm_and_sync_hooks(helix_pair_pdbs, mock_esm_env, tmp_path: Path):
+    path_a, path_b = helix_pair_pdbs
+    res = compare_proteins(
+        str(path_a),
+        str(path_b),
+        run_plm=True,
+        plm_model="mock-esm",
+        motif_window=8,
+        highlight_regions_a="5-10",
+        regions_label="Binding Site",
+        include_allergenicity=True,
+    )
+    report_html = build_molstar_report_html(res)
+    assert f"pdbe-molstar@{PDBE_MOLSTAR_VERSION}" in report_html
+    assert "new PDBeMolstarPlugin()" in report_html
+    assert "ppc:hover" in report_html
+    assert "ppc:pin" in report_html
+    assert "ppc:range-select" in report_html
+    assert "viewer.events.click.subscribe" in report_html
+    assert "viewer.events.hover.subscribe" in report_html
+    assert "Binding Site" in report_html
+    assert "Offline mode" in report_html
+    _validate_html_scripts_with_node(report_html, tmp_path, "molstar_report")
+
+
+def test_colab_notebook_json_and_python_syntax():
+    nb_path = Path(__file__).resolve().parents[1] / "Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb"
+    assert nb_path.exists()
+    nb = json.loads(nb_path.read_text(encoding="utf-8"))
+    assert nb["nbformat"] == 4
+    code_cells = [c for c in nb["cells"] if c["cell_type"] == "code"]
+    assert len(code_cells) >= 6
+    for c in code_cells:
+        src = "".join(ln for ln in c["source"] if not ln.lstrip().startswith("%"))
+        ast.parse(src)

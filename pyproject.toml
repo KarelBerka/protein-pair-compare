@@ -1,0 +1,89 @@
+[build-system]
+requires = ["hatchling>=1.21"]
+build-backend = "hatchling.build"
+
+[project]
+name = "protein-pair-compare"
+version = "0.3.0"
+description = "Pairwise protein comparison across sequence, 3D structure (TM-align + DSSP + RSA), and optional pLM embeddings (ESM-2 + EBA Z-score), with interactive PDBe-KB and PDBe Mol* visualization."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+    { name = "Karel Berka", email = "karel.berka@upol.cz" },
+]
+keywords = [
+    "bioinformatics",
+    "structural-biology",
+    "protein-comparison",
+    "tm-align",
+    "esm-2",
+    "pdbe-kb",
+    "molstar",
+    "allergenicity",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
+dependencies = [
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "matplotlib>=3.7",
+    "requests>=2.31",
+    "biopython>=1.81",
+    "tmtools>=0.1.0",
+]
+
+[project.optional-dependencies]
+plm = [
+    "torch>=2.0",
+    "transformers>=4.36",
+]
+colab = [
+    "transformers>=4.36",
+    "py3Dmol>=2.0",
+]
+viz = [
+    "py3Dmol>=2.0",
+]
+all = [
+    "torch>=2.0",
+    "transformers>=4.36",
+    "py3Dmol>=2.0",
+]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.4",
+]
+
+[project.scripts]
+protein-pair-compare = "protein_pair_compare.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/KarelBerka/protein-pair-compare"
+Repository = "https://github.com/KarelBerka/protein-pair-compare"
+Issues = "https://github.com/KarelBerka/protein-pair-compare/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/protein_pair_compare"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "network: tests that fetch live data from UniProt, AlphaFold DB, or RCSB PDB",
+]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 115
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B", "UP"]
+ignore = ["E501"]
