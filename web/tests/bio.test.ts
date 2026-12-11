@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import { AutoModel, AutoTokenizer } from "@huggingface/transformers";
+import { loadProtein } from "../src/bio/fetchProtein";
+import { computePlmLayerFromEmbeddings, computeEbaMatrix, localPlmAlignment } from "../src/bio/plm";
+import {
+  computeSequenceLayer,
+  longestExactKmer,
+  parseResidueRanges,
+  sanitizeForBlosum,
+} from "../src/bio/sequence";
+import { computeStructureLayer } from "../src/bio/structure";
+import { BOS_D_5_EPITOPES } from "../src/ui/presets";
+
+async function runTests() {
+  console.log("1. Testing sequence utilities...");
+  assert.equal(sanitizeForBlosum("ACUOXZ*"), "ACCKXZ*");
+  const epi = parseResidueRanges(BOS_D_5_EPITOPES);
+  assert.equal(epi.has(8) && epi.has(14) && epi.has(162) && !epi.has(15), true);
+
+  const km = longestExactKmer("AAALIVTQTMKBBB", "CCCLIVTQTMKDDD");
+  assert.equal(km.longestExactLen, 8);
+  assert.equal(km.longestExactSeq, "LIVTQTMK");
+  assert.equal(km.exact8aaCount, 1);
+  assert.equal(km.exact6aaCount, 3);
+
+  console.log("2. Testing live AlphaFold fetch + sequence + TM-align on P02754 vs P02756...");
+  const pBosD5 = await loadProtein("P02754", "Bos d 5", { trimSignal: true });
+  const pCapH5 = await loadProtein("P02756", "Cap h 5", { trimSignal: true });
+  assert.equal(pBosD5.seq.length, 162);
+  assert.equal(pCapH5.seq.length, 162);
+
+  const seqHigh = computeSequenceLayer(pBosD5.seq, pCapH5.seq);
+  console.log(`   P02754 vs P02756 seq identity: ${seqHigh.globalIdentityMinlenPct.toFixed(1)}%`);
+  assert.ok(seqHigh.globalIdentityMinlenPct > 90, "Expected > 90% identity for Bos d 5 vs Cap h 5");
+  assert.equal(seqHigh.fao80.faoWho80aaPositive, true);
+
+  const strHigh = computeStructureLayer(pBosD5, pCapH5, epi);
+  console.log(
+    `   P02754 vs P02756 TM-max=${strHigh.tmMax.toFixed(3)}, RMSD=${strHigh.rmsdA.toFixed(2)} A, aligned=${strHigh.alignedLen}`,
+  );
+  assert.ok(strHigh.tmMax > 0.9, `Expected tmMax > 0.90, got ${strHigh.tmMax}`);
+  assert.ok(strHigh.rmsdA < 1.5, `Expected rmsdA < 1.5, got ${strHigh.rmsdA}`);
+  assert.ok(strHigh.epitopeStats && !Number.isNaN(strHigh.epitopeStats.epitopeRmsdA));
+
+  console.log("3. Testing cryptic 3D homology on P02754 vs C6SY43 (soy lipocalin)...");
+  const pSoy = await loadProtein("C6SY43", "Soy lipocalin", { trimSignal: true });
+  const seqCryptic = computeSequenceLayer(pBosD5.seq, pSoy.seq);
+  console.log(
+    `   P02754 vs C6SY43 seq identity=${seqCryptic.globalIdentityMinlenPct.toFixed(1)}%, FAO80=${seqCryptic.fao80.max80aaIdentityPct.toFixed(1)}%`,
+  );
+  assert.equal(seqCryptic.fao80.faoWho80aaPositive, false);
+
+  const t0 = performance.now();
+  const strCryptic = computeStructureLayer(pBosD5, pSoy, epi);
+  const dt = performance.now() - t0;
+  console.log(
+    `   P02754 vs C6SY43 TM-max=${strCryptic.tmMax.toFixed(3)}, RMSD=${strCryptic.rmsdA.toFixed(2)} A, aligned=${strCryptic.alignedLen} (${dt.toFixed(0)} ms)`,
+  );
+  assert.ok(strCryptic.tmMax >= 0.55, `Expected tmMax >= 0.55 on P02754 vs C6SY43, got ${strCryptic.tmMax}`);
+
+  console.log("4. Testing P00711 (Bos d 4) vs P00698 (Gal d 4 lysozyme)...");
+  const pBosD4 = await loadProtein("P00711", "Bos d 4", { trimSignal: true });
+  const pGalD4 = await loadProtein("P00698", "Gal d 4", { trimSignal: true });
+  const strLacLyz = computeStructureLayer(pBosD4, pGalD4);
+  console.log(
+    `   P00711 vs P00698 TM-max=${strLacLyz.tmMax.toFixed(3)}, RMSD=${strLacLyz.rmsdA.toFixed(2)} A, aligned=${strLacLyz.alignedLen}`,
+  );
+  assert.ok(strLacLyz.tmMax >= 0.65, `Expected tmMax >= 0.65 on P00711 vs P00698, got ${strLacLyz.tmMax}`);
+
+  console.log("5. Testing pLM layer (EBA + SW + Top-5 motifs + ESM-2 ONNX inference)...");
+  const modelName = "Xenova/esm2_t6_8M_UR50D";
+  const tok = await AutoTokenizer.from_pretrained(modelName);
+  const mdl = await AutoModel.from_pretrained(modelName, { dtype: "q8" });
+
+  const embed = async (seq: string) => {
+    const inp = await tok(seq);
+    const out = await mdl(inp);
+    const tensor = out.last_hidden_state ?? out.logits;
+    const dim = tensor.dims[2];
+    const len = Math.min(seq.length, tensor.dims[1] - 2);
+    const raw = tensor.data as Float32Array;
+    const norm = new Float32Array(len * dim);
+    for (let i = 0; i < len; i++) {
+      const s = (i + 1) * dim;
+      const dOff = i * dim;
+      let sq = 0;
+      for (let d = 0; d < dim; d++) sq += raw[s + d] * raw[s + d];
+      const inv = 1 / Math.max(Math.sqrt(sq), 1e-12);
+      for (let d = 0; d < dim; d++) norm[dOff + d] = raw[s + d] * inv;
+    }
+    return { norm, len, dim, kind: (out.last_hidden_state ? "last_hidden_state" : "logits_profile") as "last_hidden_state" | "logits_profile" };
+  };
+
+  const eA = await embed(pBosD5.seq);
+  const eB = await embed(pSoy.seq);
+  const plmRes = computePlmLayerFromEmbeddings({
+    protA: pBosD5,
+    protB: pSoy,
+    structRes: strCryptic,
+    embA: eA.norm,
+    la: eA.len,
+    embB: eB.norm,
+    lb: eB.len,
+    dim: eA.dim,
+    modelName,
+    embeddingKind: eA.kind,
+    backend: "Node WASM",
+    motifWindow: 10,
+    epitopeSetA: epi,
+  });
+  console.log(
+    `   ESM-2 P02754 vs C6SY43: dim=${plmRes.embeddingDim} (${plmRes.embeddingKind}), globalCos=${plmRes.globalCosine.toFixed(3)}, meanEBA=${plmRes.plmMeanEba.toFixed(2)}, motifs=${plmRes.motifs.length}, corrEbaStruct=${plmRes.corrEbaStruct.toFixed(3)}`,
+  );
+  assert.equal(plmRes.motifs.length, 5);
+  assert.ok(plmRes.plmAlnLen > 0);
+
+  // Sanity unit test for computeEbaMatrix & localPlmAlignment
+  const cosSmall = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  const ebaSmall = computeEbaMatrix(cosSmall, 3, 3);
+  const swSmall = localPlmAlignment(ebaSmall, 3, 3);
+  assert.equal(swSmall.pairs.length, 3);
+
+  console.log("ALL BIO-CORE TESTS PASSED!");
+}
+
+runTests().catch((err) => {
+  console.error("TEST FAILED:", err);
+  process.exit(1);
+});

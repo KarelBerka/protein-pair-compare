@@ -6,3 +6,6 @@ structures_cache/
 *.csv
 *.html
 *.svg
+!web/index.html
+web/node_modules/
+web/dist/

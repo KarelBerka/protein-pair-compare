@@ -1,0 +1,21 @@
+{
+  "name": "protein-pair-compare-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test:bio": "tsx tests/bio.test.ts"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^3.5.0",
+    "3dmol": "^2.4.2"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}

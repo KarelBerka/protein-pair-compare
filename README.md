@@ -1,6 +1,7 @@
 # protein-pair-compare: Pairwise Protein Comparison Across Sequence, 3D Structure, and pLM Embeddings
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb)
+[![Live Web App](https://img.shields.io/badge/Live_Web_App-GitHub_Pages-2563eb)](https://karelberka.github.io/protein-pair-compare/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 A self-contained Google Colab / Jupyter notebook for comparing any pair of proteins (**UniProt ID** via AlphaFold DB, **RCSB PDB ID + chain**, or custom `.pdb`/`.cif` upload) across three complementary analytical layers, paired with an interactive **PDBe-KB (ProtVista / Nightingale)-style** sequence & feature track viewer and full-atom 3D superposition.
@@ -34,6 +35,18 @@ python -m venv .venv
 # Windows:     .venv\Scripts\activate
 pip install -r requirements.txt
 jupyter notebook Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb
+```
+
+### 3. Static Web App (GitHub Pages / Local)
+A 100% client-side static web application lives in [`web/`](./web/) (Vite + TypeScript + `3Dmol.js` + `@huggingface/transformers`), running sequence alignment (`BLOSUM62` / FAO-WHO), pure-TS `TM-align` 3D superposition, and in-browser `ESM-2` ONNX inference directly in the browser with no backend server:
+
+- **GitHub Pages:** [https://karelberka.github.io/protein-pair-compare/](https://karelberka.github.io/protein-pair-compare/) (automatically built and deployed from `web/` via [`.github/workflows/deploy-pages.yml`](./.github/workflows/deploy-pages.yml)).
+- **Local dev / build:**
+```bash
+cd web
+npm ci
+npm run dev      # local development server
+npm run build    # production static bundle in web/dist/
 ```
 
 ## Outputs
