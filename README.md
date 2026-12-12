@@ -193,3 +193,9 @@ pytest -v -m "not network"
 - **PDBe-KB:** Varadi, M. et al. (2022). PDBe-KB: collaboratively defining the biological context of structural data. *Nucleic Acids Research*, 50(D1), D534–D542. DOI: [10.1093/nar/gkab988](https://doi.org/10.1093/nar/gkab988)
 - **Nightingale / ProtVista:** Salazar, G. A. et al. (2023). Nightingale: web components for protein feature visualization. *Bioinformatics Advances*, 3(1), vbad064. DOI: [10.1093/bioadv/vbad064](https://doi.org/10.1093/bioadv/vbad064)
 - **3Dmol.js (`py3Dmol` & web app):** Rego, N. & Koes, D. (2015). 3Dmol.js: molecular visualization with WebGL. *Bioinformatics*, 31(8), 1322–1324. DOI: [10.1093/bioinformatics/btu829](https://doi.org/10.1093/bioinformatics/btu829)
+
+---
+
+## Acknowledgments
+
+We gratefully acknowledge **Google** for support through **Google Antigravity / Gemini** (AI-assisted software engineering, testing, and visualization development) and **Google Colab** (cloud GPU notebook infrastructure), as well as **Google DeepMind** and **EMBL-EBI** for the AlphaFold Protein Structure Database.
