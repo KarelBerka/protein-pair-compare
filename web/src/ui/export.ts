@@ -1,4 +1,11 @@
-import type { MotifRow, PlmLayerResult, ProteinData, SequenceLayerResult, StructureLayerResult } from "../bio/types";
+import type {
+  EnzymeLayerResult,
+  MotifRow,
+  PlmLayerResult,
+  ProteinData,
+  SequenceLayerResult,
+  StructureLayerResult,
+} from "../bio/types";
 import { I18N, type Lang } from "./i18n";
 
 function escapeCsvCell(val: string | number): string {
@@ -37,15 +44,23 @@ export interface SummaryRow {
   interpretation: string;
 }
 
+export interface SummaryDisplayOptions {
+  includeEpitope?: boolean;
+  enzymeRes?: EnzymeLayerResult | null;
+}
+
 export function buildSummaryRows(
   seqRes: SequenceLayerResult,
   structRes: StructureLayerResult,
   plmRes: PlmLayerResult | null,
   lang: Lang = "cs",
+  opts: SummaryDisplayOptions = {},
 ): SummaryRow[] {
   const t = I18N[lang];
   const st = t.summaryText;
   const pctSuffix = lang === "cs" ? " %" : "%";
+  const includeEpitope = opts.includeEpitope ?? true;
+  const enzymeRes = opts.enzymeRes ?? null;
 
   const rows: SummaryRow[] = [
     {
@@ -60,12 +75,18 @@ export function buildSummaryRows(
       value: `${seqRes.localIdentityPct.toFixed(1)}${pctSuffix} (A ${seqRes.localSpanA ? `${seqRes.localSpanA[0]}–${seqRes.localSpanA[1]}` : "—"}, B ${seqRes.localSpanB ? `${seqRes.localSpanB[0]}–${seqRes.localSpanB[1]}` : "—"})`,
       interpretation: st.i2(seqRes.localScore, seqRes.localSimilarityPct),
     },
-    {
+  ];
+
+  if (includeEpitope) {
+    rows.push({
       layer: st.l1fao,
       metric: st.m3,
       value: `${seqRes.fao80.max80aaIdentityPct.toFixed(1)}${pctSuffix} / ${seqRes.kmers.longestExactLen} AA`,
       interpretation: st.i3(seqRes.fao80.faoWho80aaPositive, seqRes.kmers.exact6aaCount),
-    },
+    });
+  }
+
+  rows.push(
     {
       layer: st.l2,
       metric: st.m4,
@@ -78,7 +99,7 @@ export function buildSummaryRows(
       value: `${structRes.rmsdA.toFixed(2)} Å / ${structRes.alignedLen} AA / ${structRes.structSeqIdentityPct.toFixed(1)}${pctSuffix}`,
       interpretation: st.i5,
     },
-  ];
+  );
 
   if (plmRes) {
     const kindLabel =
@@ -109,7 +130,7 @@ export function buildSummaryRows(
     );
   }
 
-  if (structRes.epitopeStats) {
+  if (includeEpitope && structRes.epitopeStats) {
     const es = structRes.epitopeStats;
     rows.push({
       layer: st.lEpi,
@@ -117,6 +138,27 @@ export function buildSummaryRows(
       value: `${Number.isNaN(es.epitopeRmsdA) ? "N/A" : `${es.epitopeRmsdA.toFixed(2)} Å`} / ${es.epitopeWithin3APct.toFixed(1)}${pctSuffix}`,
       interpretation: st.i9(es.epitopeAlignedRes, es.epitopeTotalRes),
     });
+  }
+
+  if (enzymeRes) {
+    const ecATxt = enzymeRes.ec.ecA.length ? enzymeRes.ec.ecA.join(", ") : "—";
+    const ecBTxt = enzymeRes.ec.ecB.length ? enzymeRes.ec.ecB.join(", ") : "—";
+    rows.push({
+      layer: st.l4Ec,
+      metric: st.m10Ec,
+      value: `A:${ecATxt} vs B:${ecBTxt} / ${enzymeRes.sharedRhea.length} Rhea`,
+      interpretation: t.ecMatchLabel(enzymeRes.ec.maxMatchLevel, enzymeRes.ec.topClassCode),
+    });
+    if (enzymeRes.activeSiteStats) {
+      const act = enzymeRes.activeSiteStats;
+      const rmsdTxt = Number.isNaN(act.rmsdA) ? "N/A" : `${act.rmsdA.toFixed(2)} Å`;
+      rows.push({
+        layer: st.l4Act,
+        metric: st.m11Act,
+        value: `${rmsdTxt} / ${act.conservedAa}/${act.alignedRes} (${act.conservedPct.toFixed(0)}${pctSuffix})`,
+        interpretation: st.i11Act(act.alignedRes, act.totalRes),
+      });
+    }
   }
 
   return rows;
@@ -162,18 +204,43 @@ export function buildInterpretation(
   structRes: StructureLayerResult,
   plmRes: PlmLayerResult | null,
   lang: Lang = "cs",
+  opts: SummaryDisplayOptions = {},
 ): { badge: string; tone: "cryptic" | "family" | "plm" | "low"; text: string } {
-  const ti = I18N[lang].interp;
-  if (!seqRes.fao80.faoWho80aaPositive && structRes.tmMax >= 0.5) {
-    return { badge: ti.crypticBadge, tone: "cryptic", text: ti.crypticText };
+  const tr = I18N[lang];
+  const ti = tr.interp;
+  const includeEpitope = opts.includeEpitope ?? true;
+  const enzymeRes = opts.enzymeRes ?? null;
+
+  let res: { badge: string; tone: "cryptic" | "family" | "plm" | "low"; text: string };
+  if (includeEpitope && !seqRes.fao80.faoWho80aaPositive && structRes.tmMax >= 0.5) {
+    res = { badge: ti.crypticBadge, tone: "cryptic", text: ti.crypticText };
+  } else if (includeEpitope && seqRes.fao80.faoWho80aaPositive && structRes.tmMax >= 0.5) {
+    res = { badge: ti.familyBadge, tone: "family", text: ti.familyText };
+  } else if (!includeEpitope && seqRes.globalIdentityMinlenPct < 30.0 && structRes.tmMax >= 0.5) {
+    res = { badge: ti.twilightBadge, tone: "cryptic", text: ti.twilightText };
+  } else if (!includeEpitope && seqRes.globalIdentityMinlenPct >= 30.0 && structRes.tmMax >= 0.5) {
+    res = { badge: ti.homologBadge, tone: "family", text: ti.homologText };
+  } else if (structRes.tmMax < 0.5 && plmRes && plmRes.plmMeanEba >= 2.0) {
+    res = { badge: ti.plmBadge, tone: "plm", text: ti.plmText };
+  } else {
+    res = { badge: ti.lowBadge, tone: "low", text: ti.lowText };
   }
-  if (seqRes.fao80.faoWho80aaPositive && structRes.tmMax >= 0.5) {
-    return { badge: ti.familyBadge, tone: "family", text: ti.familyText };
+
+  if (enzymeRes) {
+    const notes: string[] = [];
+    if (enzymeRes.ec.maxMatchLevel !== null) {
+      notes.push(ti.enzymeEcNote(tr.ecMatchLabel(enzymeRes.ec.maxMatchLevel, enzymeRes.ec.topClassCode)));
+    }
+    const act = enzymeRes.activeSiteStats;
+    if (act && act.alignedRes > 0 && !Number.isNaN(act.rmsdA)) {
+      notes.push(ti.enzymeActNote(act.conservedAa, act.alignedRes, act.rmsdA));
+    }
+    if (notes.length > 0) {
+      res = { ...res, text: `${res.text} ${notes.join(" ")}` };
+    }
   }
-  if (structRes.tmMax < 0.5 && plmRes && plmRes.plmMeanEba >= 2.0) {
-    return { badge: ti.plmBadge, tone: "plm", text: ti.plmText };
-  }
-  return { badge: ti.lowBadge, tone: "low", text: ti.lowText };
+
+  return res;
 }
 
 export function formatSuperposedPdbPair(protA: ProteinData, protB: ProteinData, structRes: StructureLayerResult): string {

@@ -1,4 +1,4 @@
-import type { BackboneResidueAtoms, ProteinData } from "./types";
+import type { BackboneResidueAtoms, ProteinData, UniProtReaction, UniProtSiteAnnotation } from "./types";
 
 const PROTEIN_LETTERS_3TO1_EXTENDED: Record<string, string> = {
   ALA: "A", ARG: "R", ASN: "N", ASP: "D", CYS: "C",
@@ -35,7 +35,16 @@ interface ParsedResidue {
 
 function finalizeChainResidues(chainId: string, residues: ParsedResidue[]): Omit<
   ProteinData,
-  "id" | "label" | "source" | "fullName" | "organism" | "trimmedSignalLen"
+  | "id"
+  | "label"
+  | "source"
+  | "fullName"
+  | "organism"
+  | "trimmedSignalLen"
+  | "ecNumbers"
+  | "reactions"
+  | "activeSites"
+  | "bindingSites"
 > {
   const valid = residues.filter((r) => {
     if (!r.atoms.CA) return false;
@@ -360,6 +369,10 @@ interface UniprotMeta {
   precursorLen: number | null;
   signalEnd: number | null;
   pdbIds: string[];
+  ecNumbers: string[];
+  reactions: UniProtReaction[];
+  activeSites: UniProtSiteAnnotation[];
+  bindingSites: UniProtSiteAnnotation[];
 }
 
 export async function fetchUniprotMetadata(uniprotId: string): Promise<UniprotMeta> {
@@ -377,13 +390,54 @@ export async function fetchUniprotMetadata(uniprotId: string): Promise<UniprotMe
   const precursorLen = typeof data.sequence?.length === "number" ? data.sequence.length : null;
 
   let signalEnd: number | null = null;
+  const activeSites: UniProtSiteAnnotation[] = [];
+  const bindingSites: UniProtSiteAnnotation[] = [];
+
   for (const feat of data.features ?? []) {
-    if (feat.type === "Signal") {
-      const endVal = feat.location?.end?.value;
-      if (typeof endVal === "number") {
-        signalEnd = endVal;
-        break;
+    const ftype = feat.type;
+    const sVal = feat.location?.start?.value;
+    const eVal = feat.location?.end?.value;
+    if (ftype === "Signal" && signalEnd === null && typeof eVal === "number") {
+      signalEnd = eVal;
+    } else if (ftype === "Active site" && typeof sVal === "number") {
+      activeSites.push({
+        start: sVal,
+        end: typeof eVal === "number" ? eVal : sVal,
+        description: feat.description || "Active site",
+      });
+    } else if (ftype === "Binding site" && typeof sVal === "number") {
+      bindingSites.push({
+        start: sVal,
+        end: typeof eVal === "number" ? eVal : sVal,
+        description: feat.ligand?.name || feat.description || "Binding site",
+      });
+    }
+  }
+
+  const ecNumbers: string[] = [];
+  for (const ecObj of pd.recommendedName?.ecNumbers ?? []) {
+    if (ecObj?.value && !ecNumbers.includes(ecObj.value)) {
+      ecNumbers.push(ecObj.value);
+    }
+  }
+
+  const reactions: UniProtReaction[] = [];
+  for (const comment of data.comments ?? []) {
+    if (comment.commentType === "CATALYTIC ACTIVITY" && comment.reaction) {
+      const rxn = comment.reaction;
+      const ecNum: string | null = typeof rxn.ecNumber === "string" ? rxn.ecNumber : null;
+      if (ecNum && !ecNumbers.includes(ecNum)) {
+        ecNumbers.push(ecNum);
       }
+      const rheaIds: string[] = [];
+      for (const ref of rxn.reactionCrossReferences ?? []) {
+        if (ref.database === "Rhea" && ref.id) rheaIds.push(String(ref.id));
+      }
+      reactions.push({
+        name: typeof rxn.name === "string" ? rxn.name : "",
+        ecNumber: ecNum,
+        rheaIds,
+      });
     }
   }
 
@@ -392,7 +446,17 @@ export async function fetchUniprotMetadata(uniprotId: string): Promise<UniprotMe
     if (ref.database === "PDB" && ref.id) pdbIds.push(ref.id);
   }
 
-  return { fullName: recName, organism, precursorLen, signalEnd, pdbIds };
+  return {
+    fullName: recName,
+    organism,
+    precursorLen,
+    signalEnd,
+    pdbIds,
+    ecNumbers,
+    reactions,
+    activeSites,
+    bindingSites,
+  };
 }
 
 async function fetchAlphafoldStructureText(uniprotId: string): Promise<{ text: string; isCif: boolean }> {
@@ -479,6 +543,10 @@ export async function loadProtein(
     precursorLen: null,
     signalEnd: null,
     pdbIds: [],
+    ecNumbers: [],
+    reactions: [],
+    activeSites: [],
+    bindingSites: [],
   };
 
   if (uploaded) {
@@ -546,6 +614,18 @@ export async function loadProtein(
     trimmedSignalLen = sigEnd;
   }
 
+  const shiftSites = (sites: UniProtSiteAnnotation[], offset: number): UniProtSiteAnnotation[] => {
+    const out: UniProtSiteAnnotation[] = [];
+    for (const s of sites) {
+      const ns = s.start - offset;
+      const ne = s.end - offset;
+      if (ne >= 1) {
+        out.push({ start: Math.max(1, ns), end: ne, description: s.description });
+      }
+    }
+    return out;
+  };
+
   const result: ProteinData = {
     id: ident || uploaded?.name || "Protein",
     label: label || meta.fullName || ident,
@@ -553,6 +633,10 @@ export async function loadProtein(
     fullName: meta.fullName,
     organism: meta.organism,
     trimmedSignalLen,
+    ecNumbers: meta.ecNumbers,
+    reactions: meta.reactions,
+    activeSites: shiftSites(meta.activeSites, trimmedSignalLen),
+    bindingSites: shiftSites(meta.bindingSites, trimmedSignalLen),
     ...parsed,
   };
 

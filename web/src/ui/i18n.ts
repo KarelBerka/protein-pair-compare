@@ -37,8 +37,8 @@ export const I18N = {
       "Souběžná analýza na třech vrstvách přímo v prohlížeči: BLOSUM62 + pravidla FAO/WHO, 3D superpozice TM-align a ESM-2 + EBA Z-skóre.",
     openColab: "Otevřít v Google Colab ↗",
 
-    presetsHeading: "Předpřipravené testovací dvojice (SOČ Panel A & B)",
-    presetsHint: "Kliknutím načtete parametry dvojice",
+    presetsHeading: "Předpřipravené testovací dvojice (Alergeny & Enzymy)",
+    presetsHint: "Kliknutím načtete parametry dvojice i odpovídající přepínače",
 
     inputsHeading: "1. Zadání proteinů a parametrů výpočtu",
     inputsHintHtml:
@@ -51,6 +51,10 @@ export const I18N = {
     labelLocalFile: "Volitelný vlastní soubor (.pdb / .cif)",
     noFile: "Žádný soubor (stáhne se automaticky)",
     loadedFile: (name: string, kb: number) => `Načteno: ${name} (${kb} kB)`,
+    modeEpitopeLabel: "Hledání epitopů & alergenicita (FAO/WHO)",
+    modeEpitopeHint: "80-AA okno (≥35 %), přesné 6/8-AA peptidy a 3D RMSD epitopů",
+    modeEnzymeLabel: "Hledání enzymů (UniProt EC, Rhea & aktivní místa)",
+    modeEnzymeHint: "Hierarchie EC (L0–L4), sdílené Rhea reakce a 3D RMSD katalytických reziduí",
     labelEpitopesA: "Epitopy na Protein A (1-based úseky)",
     labelMotifWindow: "Délka okna motivu (AA)",
     labelPlmModel: "pLM model v prohlížeči (ESM-2 ONNX)",
@@ -83,9 +87,13 @@ export const I18N = {
     metaSignalRemoved: (n: number) => `odstraněno ${n} AA`,
     metaNo: "Ne",
     metaPlddt: "Prům. pLDDT / B:",
+    metaEc: "EC číslo:",
+    metaActiveSites: "Aktivní místa (UniProt):",
+    metaNone: "—",
 
     kpiSeqLabel: "Sekvenční identita",
     kpiSeqSub: (pct: number, pos: boolean) => `FAO/WHO 80-AA: ${pct.toFixed(1)} % (${pos ? "POZ." : "neg."})`,
+    kpiSeqSubGeneral: (localPct: number, score: number) => `Lokální SW: ${localPct.toFixed(1)} % (skóre ${score.toFixed(0)})`,
     kpiTmLabel: "3D TM-score (max)",
     kpiTmSub: (rmsd: number, len: number) => `RMSD ${rmsd.toFixed(2)} Å • ${len} AA`,
     kpiPlmLabel: "pLM EBA Z-skóre (lokální)",
@@ -95,20 +103,49 @@ export const I18N = {
     kpiEpiNone: "Epitopy nezadány",
     kpiEpiSub: (aligned: number, total: number, pct3: number) =>
       `${aligned}/${total} rez. (${pct3.toFixed(0)} % <= 3 Å)`,
+    kpiEcLabel: "Enzymová shoda EC",
+    kpiEcUnannotated: "EC neanotováno",
+    kpiEcSub: (pair: string, sharedRhea: number) => `${pair} • ${sharedRhea} sdíl. Rhea`,
+    kpiActLabel: "Aktivní místa 3D RMSD",
+    kpiActNone: "Bez UniProt aktivních míst",
+    kpiActSub: (cons: number, aligned: number, pct: number) => `${cons}/${aligned} konzerv. (${pct.toFixed(0)} %)`,
+    ecMatchLabel: (level: number | null, topClassCode: string | null) => {
+      if (level === null) return "Neanotováno (chybí EC u jednoho nebo obou proteinů)";
+      const names: Record<number, string> = {
+        4: "Přesná shoda EC (Úroveň 4/4)",
+        3: "Stejná pod-podtřída (Úroveň 3/4)",
+        2: "Stejná podtřída (Úroveň 2/4)",
+        1: "Stejná třída EC (Úroveň 1/4)",
+        0: "Odlišná třída EC (Úroveň 0/4)",
+      };
+      const clsNames: Record<string, string> = {
+        "1": "Oxidoreduktázy",
+        "2": "Transferázy",
+        "3": "Hydrolázy",
+        "4": "Lyázy",
+        "5": "Izomerázy",
+        "6": "Ligázy",
+        "7": "Translokázy",
+      };
+      const base = names[level] ?? "Neznámé";
+      return level >= 1 && topClassCode && clsNames[topClassCode] ? `${base} — ${clsNames[topClassCode]}` : base;
+    },
 
-    secSummaryHeading: "3. Souhrnná srovnávací tabulka všech 3 vrstev",
+    secSummaryHeading: "3. Souhrnná srovnávací tabulka všech aktivních vrstev",
     exportSummaryBtn: "Export CSV (souhrn_metrik.csv)",
     summaryCsvName: "souhrn_metrik.csv",
     summaryCols: ["Vrstva", "Metrika", "Hodnota", "Interpretace"],
 
     secViewerHeading: "4. Interaktivní 3D překryv struktur (TM-align superpozice)",
     toggleEpitopes: "Epitopy A",
+    toggleActiveSites: "Aktivní místa A",
     toggleMotif: "Aktivní pLM motiv",
     reset3dBtn: "Vycentrovat",
     downloadPdbBtn: "Stáhnout superponované PDB",
     legendProtA: "Protein A",
     legendProtB: "Protein B",
     legendEpiA: (n: number) => `Epitopy A (${n} rez.)`,
+    legendActiveSitesA: (n: number) => `Aktivní místa A (${n} rez.)`,
     legendMotifA: (rank: number, span: string) => `Motiv #${rank} A (${span})`,
     legendMotifB: (rank: number, span: string) => `Motiv #${rank} B (${span})`,
 
@@ -168,6 +205,7 @@ export const I18N = {
       axisB: (id: string) => `Protein B: ${id} (rezidua)`,
       axisA: (id: string) => `Protein A: ${id} (rezidua)`,
       tipEpi: " • Epitop A",
+      tipActiveSite: " • ⚡ Aktivní místo A",
       tipBody: (blosum: string, dist: string, eba: string) =>
         `BLOSUM62: <b>${blosum}</b> | 3D vzdálenost: <b>${dist} Å</b> | pLM EBA Z: <b>${eba}</b>`,
     },
@@ -223,6 +261,11 @@ export const I18N = {
       lEpi: "Epitopy Protein A",
       m9: "3D RMSD epitopů / podíl do 3 Å",
       i9: (aligned: number, total: number) => `Zarovnáno ${aligned} z ${total} epitopových reziduí`,
+      l4Ec: "4. Enzym (UniProt EC/Rhea)",
+      m10Ec: "Hierarchie EC / sdílené Rhea reakce",
+      l4Act: "4. Enzym (Aktivní místa)",
+      m11Act: "3D RMSD aktivních míst / konzervace AA",
+      i11Act: (aligned: number, total: number) => `Zarovnáno ${aligned} z ${total} UniProt katalytických reziduí v A`,
     },
 
     interp: {
@@ -232,15 +275,24 @@ export const I18N = {
       familyBadge: "SHODNÁ RODINA NA VŠECH ÚROVNÍCH",
       familyText:
         "Proteiny si jsou blízce podobné sekvenčně i strukturně. Pro posouzení klinické tolerance (např. oslí/velbloudí mléko vs. kravské) je klíčové sledovat lokální rozdíly přímo v epitopových smyčkách.",
+      twilightBadge: "VZDÁLENÁ STRUKTURNÍ HOMOLOGIE (TWILIGHT ZONE)",
+      twilightText:
+        "Nízká globální sekvenční identita (< 30 %), avšak 3D superpozice (TM-score >= 0.5) potvrzuje konzervovaný prostorový záhyb.",
+      homologBadge: "KONZERVOVANÉ HOMOLOGY",
+      homologText:
+        "Vysoká sekvenční i 3D strukturní podobnost (TM-score >= 0.5). Zkontrolujte lokální odchylky smyček a funkční rezidua v profilu níže.",
       plmBadge: "LOKÁLNÍ pLM MOTIV BEZ GLOBÁLNÍHO 3D ZÁHYBU",
       plmText:
         "Globální 3D struktura je odlišná (nebo je protein neuspořádaný), ale jazykový model ESM-2 detekuje lokálně podobné sekvenčně-biochemické motivy.",
       lowBadge: "NÍZKÁ GLOBÁLNÍ PODOBNOST",
       lowText:
         "Nízká globální podobnost napříč vrstvami; zaměřte se případně na jednotlivé lokální motivy v tabulce níže.",
+      enzymeEcNote: (lbl: string) => `Enzym EC: ${lbl}.`,
+      enzymeActNote: (cons: number, aligned: number, rmsd: number) =>
+        `Geometrie aktivního místa: ${cons}/${aligned} konzervovaných reziduí (RMSD ${rmsd.toFixed(2)} Å).`,
     },
 
-    refsHeading: "Reference metod a databází (12 citací)",
+    refsHeading: "Reference metod a databází (13 citací)",
     refsHtml: `
       <div class="refs-grid">
         <div>
@@ -266,6 +318,7 @@ export const I18N = {
           <ul>
             <li><strong>AlphaFold DB:</strong> Varadi, M. et al. (2024). <em>Nucleic Acids Res.</em>, 52(D1), D368–D375. <a href="https://doi.org/10.1093/nar/gkad1011" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/gkad1011</a></li>
             <li><strong>UniProtKB:</strong> The UniProt Consortium (2025). <em>Nucleic Acids Res.</em>, 53(D1), D609–D617. <a href="https://doi.org/10.1093/nar/gkae1010" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/gkae1010</a></li>
+            <li><strong>Rhea (enzymové reakce):</strong> Bansal, P. et al. (2022). <em>Nucleic Acids Res.</em>, 50(D1), D693–D700. <a href="https://doi.org/10.1093/nar/gkab1016" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/gkab1016</a></li>
             <li><strong>RCSB PDB:</strong> Berman, H. M. et al. (2000). <em>Nucleic Acids Res.</em>, 28(1), 235–242. <a href="https://doi.org/10.1093/nar/28.1.235" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/28.1.235</a></li>
             <li><strong>3Dmol.js:</strong> Rego, N. &amp; Koes, D. (2015). <em>Bioinformatics</em>, 31(8), 1322–1324. <a href="https://doi.org/10.1093/bioinformatics/btu829" target="_blank" rel="noopener noreferrer">doi:10.1093/bioinformatics/btu829</a></li>
           </ul>
@@ -285,8 +338,8 @@ export const I18N = {
       "Concurrent three-layer analysis directly in your browser: BLOSUM62 + FAO/WHO rules, 3D TM-align superposition, and ESM-2 + EBA Z-score.",
     openColab: "Open in Google Colab ↗",
 
-    presetsHeading: "Benchmark Protein Pairs (Allergen Panel A & B)",
-    presetsHint: "Click to load pair parameters",
+    presetsHeading: "Benchmark Protein Pairs (Allergens & Enzymes)",
+    presetsHint: "Click to load pair parameters and matching mode switches",
 
     inputsHeading: "1. Protein Inputs & Parameters",
     inputsHintHtml:
@@ -299,6 +352,10 @@ export const I18N = {
     labelLocalFile: "Optional local file (.pdb / .cif)",
     noFile: "No file (fetched automatically)",
     loadedFile: (name: string, kb: number) => `Loaded: ${name} (${kb} kB)`,
+    modeEpitopeLabel: "Epitope & Allergenicity mode (FAO/WHO)",
+    modeEpitopeHint: "80-AA window (≥35%), exact 6/8-AA peptides, and epitope 3D RMSD",
+    modeEnzymeLabel: "Enzyme mode (UniProt EC, Rhea & active sites)",
+    modeEnzymeHint: "EC hierarchy depth (L0–L4), shared Rhea reactions, and catalytic-site 3D RMSD",
     labelEpitopesA: "Epitopes on Protein A (1-based ranges)",
     labelMotifWindow: "Motif window length (AA)",
     labelPlmModel: "In-browser pLM model (ESM-2 ONNX)",
@@ -331,9 +388,13 @@ export const I18N = {
     metaSignalRemoved: (n: number) => `trimmed ${n} AA`,
     metaNo: "No",
     metaPlddt: "Mean pLDDT / B:",
+    metaEc: "EC number:",
+    metaActiveSites: "Active sites (UniProt):",
+    metaNone: "—",
 
     kpiSeqLabel: "Sequence identity",
     kpiSeqSub: (pct: number, pos: boolean) => `FAO/WHO 80-AA: ${pct.toFixed(1)}% (${pos ? "POS." : "neg."})`,
+    kpiSeqSubGeneral: (localPct: number, score: number) => `Local SW: ${localPct.toFixed(1)}% (score ${score.toFixed(0)})`,
     kpiTmLabel: "3D TM-score (max)",
     kpiTmSub: (rmsd: number, len: number) => `RMSD ${rmsd.toFixed(2)} Å • ${len} AA`,
     kpiPlmLabel: "pLM EBA Z-score (local)",
@@ -343,20 +404,49 @@ export const I18N = {
     kpiEpiNone: "No epitopes specified",
     kpiEpiSub: (aligned: number, total: number, pct3: number) =>
       `${aligned}/${total} res. (${pct3.toFixed(0)}% <= 3 Å)`,
+    kpiEcLabel: "Enzyme EC match",
+    kpiEcUnannotated: "EC unannotated",
+    kpiEcSub: (pair: string, sharedRhea: number) => `${pair} • ${sharedRhea} shared Rhea`,
+    kpiActLabel: "Active-site 3D RMSD",
+    kpiActNone: "No UniProt active sites",
+    kpiActSub: (cons: number, aligned: number, pct: number) => `${cons}/${aligned} conserved (${pct.toFixed(0)}%)`,
+    ecMatchLabel: (level: number | null, topClassCode: string | null) => {
+      if (level === null) return "Unannotated (EC missing for one or both proteins)";
+      const names: Record<number, string> = {
+        4: "Exact EC match (Level 4/4)",
+        3: "Same sub-subclass (Level 3/4)",
+        2: "Same subclass (Level 2/4)",
+        1: "Same EC class (Level 1/4)",
+        0: "Different EC class (Level 0/4)",
+      };
+      const clsNames: Record<string, string> = {
+        "1": "Oxidoreductases",
+        "2": "Transferases",
+        "3": "Hydrolases",
+        "4": "Lyases",
+        "5": "Isomerases",
+        "6": "Ligases",
+        "7": "Translocases",
+      };
+      const base = names[level] ?? "Unknown";
+      return level >= 1 && topClassCode && clsNames[topClassCode] ? `${base} — ${clsNames[topClassCode]}` : base;
+    },
 
-    secSummaryHeading: "3. Three-Layer Comparative Summary Table",
+    secSummaryHeading: "3. Multi-Layer Comparative Summary Table",
     exportSummaryBtn: "Export CSV (metrics_summary.csv)",
     summaryCsvName: "metrics_summary.csv",
     summaryCols: ["Layer", "Metric", "Value", "Interpretation"],
 
     secViewerHeading: "4. Interactive 3D Structural Overlay (TM-align Superposition)",
     toggleEpitopes: "Epitopes A",
+    toggleActiveSites: "Active sites A",
     toggleMotif: "Active pLM motif",
     reset3dBtn: "Reset view",
     downloadPdbBtn: "Download superposed PDB",
     legendProtA: "Protein A",
     legendProtB: "Protein B",
     legendEpiA: (n: number) => `Epitopes A (${n} res.)`,
+    legendActiveSitesA: (n: number) => `Active sites A (${n} res.)`,
     legendMotifA: (rank: number, span: string) => `Motif #${rank} A (${span})`,
     legendMotifB: (rank: number, span: string) => `Motif #${rank} B (${span})`,
 
@@ -416,6 +506,7 @@ export const I18N = {
       axisB: (id: string) => `Protein B: ${id} (residues)`,
       axisA: (id: string) => `Protein A: ${id} (residues)`,
       tipEpi: " • Epitope A",
+      tipActiveSite: " • ⚡ Active site A",
       tipBody: (blosum: string, dist: string, eba: string) =>
         `BLOSUM62: <b>${blosum}</b> | 3D distance: <b>${dist} Å</b> | pLM EBA Z: <b>${eba}</b>`,
     },
@@ -471,6 +562,11 @@ export const I18N = {
       lEpi: "Protein A Epitopes",
       m9: "Epitope 3D RMSD / fraction <= 3 Å",
       i9: (aligned: number, total: number) => `Aligned ${aligned} of ${total} epitope residues`,
+      l4Ec: "4. Enzyme (UniProt EC/Rhea)",
+      m10Ec: "EC hierarchy match / shared Rhea reactions",
+      l4Act: "4. Enzyme (Active Sites)",
+      m11Act: "Active-site 3D RMSD / AA conservation",
+      i11Act: (aligned: number, total: number) => `Aligned ${aligned} of ${total} UniProt catalytic residues in A`,
     },
 
     interp: {
@@ -480,15 +576,24 @@ export const I18N = {
       familyBadge: "CONSERVED FAMILY ACROSS ALL LAYERS",
       familyText:
         "The proteins share high sequence and 3D structural similarity. To evaluate clinical cross-reactivity vs. tolerance (e.g., donkey/camel vs. cow milk), focus on local substitutions within the epitope loops.",
+      twilightBadge: "TWILIGHT-ZONE / REMOTE 3D HOMOLOGY",
+      twilightText:
+        "Low global sequence identity (< 30%), yet 3D superposition (TM-score >= 0.5) confirms a conserved spatial fold.",
+      homologBadge: "CONSERVED HOMOLOGS",
+      homologText:
+        "High sequence and 3D structural similarity (TM-score >= 0.5). Inspect local loop deviations and functional residues along the profile below.",
       plmBadge: "LOCAL pLM MOTIF WITHOUT GLOBAL 3D FOLD",
       plmText:
         "Global 3D fold differs (or the protein is intrinsically disordered), yet the ESM-2 language model detects locally conserved sequence-biochemical motifs.",
       lowBadge: "LOW GLOBAL SIMILARITY",
       lowText:
         "Low global similarity across layers; inspect individual local motifs in the table below if relevant.",
+      enzymeEcNote: (lbl: string) => `Enzyme EC: ${lbl}.`,
+      enzymeActNote: (cons: number, aligned: number, rmsd: number) =>
+        `Active-site geometry: ${cons}/${aligned} conserved residues (RMSD ${rmsd.toFixed(2)} Å).`,
     },
 
-    refsHeading: "Method & Database References (12 citations)",
+    refsHeading: "Method & Database References (13 citations)",
     refsHtml: `
       <div class="refs-grid">
         <div>
@@ -514,6 +619,7 @@ export const I18N = {
           <ul>
             <li><strong>AlphaFold DB:</strong> Varadi, M. et al. (2024). <em>Nucleic Acids Res.</em>, 52(D1), D368–D375. <a href="https://doi.org/10.1093/nar/gkad1011" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/gkad1011</a></li>
             <li><strong>UniProtKB:</strong> The UniProt Consortium (2025). <em>Nucleic Acids Res.</em>, 53(D1), D609–D617. <a href="https://doi.org/10.1093/nar/gkae1010" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/gkae1010</a></li>
+            <li><strong>Rhea (enzyme reactions):</strong> Bansal, P. et al. (2022). <em>Nucleic Acids Res.</em>, 50(D1), D693–D700. <a href="https://doi.org/10.1093/nar/gkab1016" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/gkab1016</a></li>
             <li><strong>RCSB PDB:</strong> Berman, H. M. et al. (2000). <em>Nucleic Acids Res.</em>, 28(1), 235–242. <a href="https://doi.org/10.1093/nar/28.1.235" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/28.1.235</a></li>
             <li><strong>3Dmol.js:</strong> Rego, N. &amp; Koes, D. (2015). <em>Bioinformatics</em>, 31(8), 1322–1324. <a href="https://doi.org/10.1093/bioinformatics/btu829" target="_blank" rel="noopener noreferrer">doi:10.1093/bioinformatics/btu829</a></li>
           </ul>

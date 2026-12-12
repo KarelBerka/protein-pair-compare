@@ -8,6 +8,8 @@ export interface LocalizedPresetPair {
   proteinAId: string;
   proteinBId: string;
   epitopesA: string;
+  epitopeMode: boolean;
+  enzymeMode: boolean;
   cs: {
     shortLabel: string;
     badge: string;
@@ -30,6 +32,8 @@ export const LOCALIZED_PRESETS: LocalizedPresetPair[] = [
     proteinAId: "P02754",
     proteinBId: "C6SY43",
     epitopesA: BOS_D_5_EPITOPES,
+    epitopeMode: true,
+    enzymeMode: false,
     cs: {
       shortLabel: "Bos d 5 vs Sójový lipokalin (C6SY43)",
       badge: "Kryptická 3D podobnost",
@@ -50,6 +54,8 @@ export const LOCALIZED_PRESETS: LocalizedPresetPair[] = [
     proteinAId: "P02754",
     proteinBId: "P02756",
     epitopesA: BOS_D_5_EPITOPES,
+    epitopeMode: true,
+    enzymeMode: false,
     cs: {
       shortLabel: "Bos d 5 vs Koza Cap h 5 (P02756)",
       badge: "TP (~95 %)",
@@ -70,6 +76,8 @@ export const LOCALIZED_PRESETS: LocalizedPresetPair[] = [
     proteinAId: "P02754",
     proteinBId: "P13613",
     epitopesA: BOS_D_5_EPITOPES,
+    epitopeMode: true,
+    enzymeMode: false,
     cs: {
       shortLabel: "Bos d 5 vs Oslí beta-LG I (P13613)",
       badge: "FP dle FAO/WHO",
@@ -90,6 +98,8 @@ export const LOCALIZED_PRESETS: LocalizedPresetPair[] = [
     proteinAId: "P02754",
     proteinBId: "P09466",
     epitopesA: BOS_D_5_EPITOPES,
+    epitopeMode: true,
+    enzymeMode: false,
     cs: {
       shortLabel: "Bos d 5 vs Lidský glykodelin (P09466)",
       badge: "Lidský FP",
@@ -110,6 +120,8 @@ export const LOCALIZED_PRESETS: LocalizedPresetPair[] = [
     proteinAId: "P02754",
     proteinBId: "Q5VFH6",
     epitopesA: BOS_D_5_EPITOPES,
+    epitopeMode: true,
+    enzymeMode: false,
     cs: {
       shortLabel: "Bos d 5 vs Kočičí Fel d 4 (Q5VFH6)",
       badge: "Savčí lipokalin",
@@ -130,6 +142,8 @@ export const LOCALIZED_PRESETS: LocalizedPresetPair[] = [
     proteinAId: "P02754",
     proteinBId: "O18873",
     epitopesA: BOS_D_5_EPITOPES,
+    epitopeMode: true,
+    enzymeMode: false,
     cs: {
       shortLabel: "Bos d 5 vs Psí Can f 1 (O18873)",
       badge: "Savčí lipokalin",
@@ -150,6 +164,8 @@ export const LOCALIZED_PRESETS: LocalizedPresetPair[] = [
     proteinAId: "P00711",
     proteinBId: "P00710",
     epitopesA: "",
+    epitopeMode: true,
+    enzymeMode: false,
     cs: {
       shortLabel: "Bos d 4 vs Velbloudí alpha-LA (P00710)",
       badge: "~69 % shoda",
@@ -170,19 +186,65 @@ export const LOCALIZED_PRESETS: LocalizedPresetPair[] = [
     proteinAId: "P00711",
     proteinBId: "P00698",
     epitopesA: "",
+    epitopeMode: true,
+    enzymeMode: true,
     cs: {
       shortLabel: "Bos d 4 vs Slepičí lysozym Gal d 4 (P00698)",
       badge: "Stejný 3D záhyb",
       proteinAName: "Bos d 4 (kravský alfa-laktalbumin)",
       proteinBName: "Slepičí lysozym C (Gal d 4)",
-      description: "~37 % sekvenční shoda, konzervovaný 3D záhyb, klinicky 0 % zkřížené reaktivity.",
+      description: "~37 % sekvenční shoda, konzervovaný 3D záhyb, divergovaná enzymová funkce (EC 3.2.1.17).",
     },
     en: {
       shortLabel: "Bos d 4 vs Hen lysozyme Gal d 4 (P00698)",
       badge: "Conserved 3D fold",
       proteinAName: "Bos d 4 (bovine alpha-lactalbumin)",
       proteinBName: "Hen egg-white lysozyme C (Gal d 4)",
-      description: "~37% sequence identity, conserved 3D fold, clinically 0% cross-reactivity.",
+      description: "~37% sequence identity, conserved 3D fold, diverged enzyme catalysis (EC 3.2.1.17).",
+    },
+  },
+  {
+    id: "trypsin-chymotrypsin",
+    proteinAId: "P00760",
+    proteinBId: "P00766",
+    epitopesA: "",
+    epitopeMode: false,
+    enzymeMode: true,
+    cs: {
+      shortLabel: "Trypsin (P00760) vs Chymotrypsinogen A (P00766)",
+      badge: "Enzym • EC L3/4",
+      proteinAName: "Hovězí kationtový trypsin (EC 3.4.21.4)",
+      proteinBName: "Hovězí chymotrypsinogen A (EC 3.4.21.1)",
+      description: "Serinové proteázy stejné podtřídy (EC 3.4.21.*): plně konzervovaná katalytická triáda His/Asp/Ser (~0,34 Å).",
+    },
+    en: {
+      shortLabel: "Trypsin (P00760) vs Chymotrypsinogen A (P00766)",
+      badge: "Enzyme • EC L3/4",
+      proteinAName: "Bovine cationic trypsin (EC 3.4.21.4)",
+      proteinBName: "Bovine chymotrypsinogen A (EC 3.4.21.1)",
+      description: "Serine proteases in the same sub-subclass (EC 3.4.21.*): 3/3 conserved His/Asp/Ser catalytic triad (~0.34 Å).",
+    },
+  },
+  {
+    id: "ldha-ldhb",
+    proteinAId: "P00338",
+    proteinBId: "P07195",
+    epitopesA: "",
+    epitopeMode: false,
+    enzymeMode: true,
+    cs: {
+      shortLabel: "Lidská LDH-A (P00338) vs LDH-B (P07195)",
+      badge: "Enzym • EC L4/4",
+      proteinAName: "Lidská L-laktátdehydrogenáza A (EC 1.1.1.27)",
+      proteinBName: "Lidská L-laktátdehydrogenáza B (EC 1.1.1.27)",
+      description: "Izoenzymy se shodným EC 1.1.1.27, sdílenými Rhea reakcemi a konzervovaným aktivním místem.",
+    },
+    en: {
+      shortLabel: "Human LDH-A (P00338) vs LDH-B (P07195)",
+      badge: "Enzyme • EC L4/4",
+      proteinAName: "Human L-lactate dehydrogenase A (EC 1.1.1.27)",
+      proteinBName: "Human L-lactate dehydrogenase B (EC 1.1.1.27)",
+      description: "Isoenzymes sharing exact EC 1.1.1.27, Rhea catalytic reactions, and active-site geometry.",
     },
   },
 ];
@@ -193,6 +255,8 @@ export function getPresetsForLang(lang: Lang): PresetPair[] {
     proteinAId: p.proteinAId,
     proteinBId: p.proteinBId,
     epitopesA: p.epitopesA,
+    epitopeMode: p.epitopeMode,
+    enzymeMode: p.enzymeMode,
     ...p[lang],
   }));
 }

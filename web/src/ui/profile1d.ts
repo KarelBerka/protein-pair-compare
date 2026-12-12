@@ -5,6 +5,7 @@ export interface Profile1dController {
   redraw: (hoverIdx?: number | null) => void;
   setPlm: (plmRes: PlmLayerResult | null) => void;
   setLang: (lang: Lang) => void;
+  setOverlaySets: (nextEpitopeSetA: Set<number>, nextActiveSiteSetA: Set<number>) => void;
 }
 
 export function renderProfile1d(
@@ -15,11 +16,14 @@ export function renderProfile1d(
   seqRes: SequenceLayerResult,
   structRes: StructureLayerResult,
   initialPlmRes: PlmLayerResult | null,
-  epitopeSetA: Set<number>,
+  initialEpitopeSetA: Set<number>,
   initialLang: Lang = "cs",
+  initialActiveSiteSetA: Set<number> = new Set(),
 ): Profile1dController {
   let plmRes = initialPlmRes;
   let lang: Lang = initialLang;
+  let epitopeSetA = initialEpitopeSetA;
+  let activeSiteSetA = initialActiveSiteSetA;
   const la = protA.seq.length;
   const lb = protB.seq.length;
 
@@ -199,6 +203,24 @@ export function renderProfile1d(
         }
       }
 
+      // UniProt catalytic active-site vertical amber markers
+      if (activeSiteSetA.size > 0) {
+        ctx.save();
+        ctx.strokeStyle = "#d97706";
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([3, 2]);
+        for (let i = 0; i < la; i++) {
+          if (activeSiteSetA.has(protA.resnums[i])) {
+            const x = padLeft + (la > 1 ? (i / (la - 1)) * trackW : trackW / 2);
+            ctx.beginPath();
+            ctx.moveTo(x, yTop);
+            ctx.lineTo(x, yTop + trackH);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+
       // Horizontal grid & ticks
       ctx.strokeStyle = "#e2e8f0";
       ctx.lineWidth = 1;
@@ -324,9 +346,10 @@ export function renderProfile1d(
     const ebaStr = !Number.isNaN(ebaMax[idx]) ? ebaMax[idx].toFixed(2) : "—";
     const pt = I18N[lang].profText;
     const isEpi = epitopeSetA.has(protA.resnums[idx]) ? I18N[lang].matTitles.tipEpi : "";
+    const isAct = activeSiteSetA.has(protA.resnums[idx]) ? I18N[lang].matTitles.tipActiveSite : "";
     tooltipEl.style.display = "block";
     tooltipEl.innerHTML = `
-      <strong>${pt.tipHead(protA.seq[idx], protA.resnums[idx])}</strong>${isEpi}<br/>
+      <strong>${pt.tipHead(protA.seq[idx], protA.resnums[idx])}</strong>${isEpi}${isAct}<br/>
       ${pt.tipBody(bMax, sSim, dNear, ebaStr)}
     `;
   };
@@ -345,6 +368,11 @@ export function renderProfile1d(
     },
     setLang: (nextLang) => {
       lang = nextLang;
+      draw(null);
+    },
+    setOverlaySets: (nextEpitopeSetA, nextActiveSiteSetA) => {
+      epitopeSetA = nextEpitopeSetA;
+      activeSiteSetA = nextActiveSiteSetA;
       draw(null);
     },
   };

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { AutoModel, AutoTokenizer } from "@huggingface/transformers";
+import { compareEcHierarchy, computeEnzymeLayer } from "../src/bio/enzyme";
 import { loadProtein } from "../src/bio/fetchProtein";
 import { computePlmLayerFromEmbeddings, computeEbaMatrix, localPlmAlignment } from "../src/bio/plm";
 import {
@@ -119,6 +120,23 @@ async function runTests() {
   const ebaSmall = computeEbaMatrix(cosSmall, 3, 3);
   const swSmall = localPlmAlignment(ebaSmall, 3, 3);
   assert.equal(swSmall.pairs.length, 3);
+
+  console.log("6. Testing enzyme mode (EC hierarchy + UniProt active-site 3D RMSD on P00760 vs P00766)...");
+  assert.equal(compareEcHierarchy(["3.4.21.4"], ["3.4.21.1"]).maxMatchLevel, 3);
+  assert.equal(compareEcHierarchy(["1.1.1.27"], ["1.1.1.27"]).maxMatchLevel, 4);
+  assert.equal(compareEcHierarchy([], ["3.4.21.4"]).maxMatchLevel, null);
+
+  const pTrypsin = await loadProtein("P00760", "Trypsin", { trimSignal: true });
+  const pChymo = await loadProtein("P00766", "Chymotrypsinogen A", { trimSignal: true });
+  const strEnz = computeStructureLayer(pTrypsin, pChymo);
+  const enzRes = computeEnzymeLayer(pTrypsin, pChymo, strEnz);
+  console.log(
+    `   P00760 vs P00766 EC L${enzRes.ec.maxMatchLevel}/4, active sites: ${enzRes.activeSiteStats?.conservedAa}/${enzRes.activeSiteStats?.alignedRes} (RMSD ${enzRes.activeSiteStats?.rmsdA.toFixed(2)} A)`,
+  );
+  assert.equal(enzRes.ec.maxMatchLevel, 3);
+  assert.ok(enzRes.activeSiteStats && enzRes.activeSiteStats.alignedRes === 3);
+  assert.equal(enzRes.activeSiteStats.conservedPct, 100);
+  assert.ok(enzRes.activeSiteStats.rmsdA < 1.0);
 
   console.log("ALL BIO-CORE TESTS PASSED!");
 }

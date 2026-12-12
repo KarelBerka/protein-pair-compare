@@ -5,6 +5,18 @@ export interface BackboneResidueAtoms {
   O?: [number, number, number];
 }
 
+export interface UniProtSiteAnnotation {
+  start: number;
+  end: number;
+  description: string;
+}
+
+export interface UniProtReaction {
+  name: string;
+  ecNumber: string | null;
+  rheaIds: string[];
+}
+
 export interface ProteinData {
   id: string;
   label: string;
@@ -19,6 +31,39 @@ export interface ProteinData {
   plddt: Float64Array;
   backboneAtoms: BackboneResidueAtoms[];
   trimmedSignalLen: number;
+  ecNumbers: string[];
+  reactions: UniProtReaction[];
+  activeSites: UniProtSiteAnnotation[];
+  bindingSites: UniProtSiteAnnotation[];
+}
+
+export interface EcHierarchyResult {
+  ecA: string[];
+  ecB: string[];
+  maxMatchLevel: number | null;
+  bestPair: [string, string] | null;
+  topClassCode: string | null;
+}
+
+export interface ActiveSiteStats {
+  totalRes: number;
+  alignedRes: number;
+  conservedAa: number;
+  conservedPct: number;
+  rmsdA: number;
+  resnumsA: number[];
+}
+
+export interface EnzymeLayerResult {
+  ec: EcHierarchyResult;
+  rheaA: string[];
+  rheaB: string[];
+  sharedRhea: string[];
+  reactionsA: string[];
+  reactionsB: string[];
+  activeSitesA: UniProtSiteAnnotation[];
+  activeSiteResnumsA: Set<number>;
+  activeSiteStats: ActiveSiteStats | null;
 }
 
 export interface KmerHit {
@@ -153,5 +198,7 @@ export interface PresetPair {
   proteinBId: string;
   proteinBName: string;
   epitopesA: string;
+  epitopeMode: boolean;
+  enzymeMode: boolean;
   description: string;
 }

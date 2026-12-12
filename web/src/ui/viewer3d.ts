@@ -69,6 +69,7 @@ function buildChainPdb(
 export interface Viewer3DController {
   applyHighlights: (opts: {
     showEpitopes: boolean;
+    showActiveSites?: boolean;
     showMotif: boolean;
     activeMotif: MotifRow | null;
   }) => void;
@@ -82,6 +83,7 @@ export function createViewer3D(
   protB: ProteinData,
   structRes: StructureLayerResult,
   epitopeSetA: Set<number>,
+  activeSiteSetA: Set<number> = new Set(),
 ): Viewer3DController {
   container.innerHTML = "";
   const viewer = $3Dmol.createViewer(container, {
@@ -96,6 +98,7 @@ export function createViewer3D(
 
   const applyHighlights = (opts: {
     showEpitopes: boolean;
+    showActiveSites?: boolean;
     showMotif: boolean;
     activeMotif: MotifRow | null;
   }) => {
@@ -109,6 +112,17 @@ export function createViewer3D(
         {
           cartoon: { color: "#dc2626", thickness: 0.72 },
           sphere: { color: "#dc2626", radius: 0.75 },
+        },
+      );
+    }
+
+    if (opts.showActiveSites && activeSiteSetA.size > 0) {
+      const actList = Array.from(activeSiteSetA).map(formatPdbResseq);
+      viewer.setStyle(
+        { model: 0, resi: actList },
+        {
+          cartoon: { color: "#f59e0b", thickness: 0.8 },
+          sphere: { color: "#f59e0b", radius: 0.95 },
         },
       );
     }

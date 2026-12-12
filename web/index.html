@@ -84,7 +84,23 @@
           </div>
 
           <div class="params-box">
-            <label>
+            <div class="mode-switches" role="group" aria-label="Analysis modes">
+              <label class="mode-pill mode-pill-epi">
+                <input id="mode-epitope" type="checkbox" checked />
+                <span class="mode-pill-text">
+                  <strong id="label-mode-epitope">Hledání epitopů &amp; alergenicita (FAO/WHO)</strong>
+                  <small id="hint-mode-epitope">80-AA okno (≥35 %), přesné 6/8-AA peptidy a 3D RMSD epitopů</small>
+                </span>
+              </label>
+              <label class="mode-pill mode-pill-enz">
+                <input id="mode-enzyme" type="checkbox" />
+                <span class="mode-pill-text">
+                  <strong id="label-mode-enzyme">Hledání enzymů (UniProt EC, Rhea &amp; aktivní místa)</strong>
+                  <small id="hint-mode-enzyme">Hierarchie EC (L0–L4), sdílené Rhea reakce a 3D RMSD katalytických reziduí</small>
+                </span>
+              </label>
+            </div>
+            <label id="epitopes-field">
               <span id="label-epitopes-a">Epitopy na Protein A (1-based úseky)</span>
               <input id="epitopes-a" type="text" value="8-14,18-20,43-47,55-70,124-128,151-162" />
             </label>
@@ -157,7 +173,8 @@
           <div class="card-header-row">
             <h2 id="sec-viewer-heading">4. Interaktivní 3D překryv struktur (TM-align superpozice)</h2>
             <div class="viewer-controls">
-              <label class="inline-check"><input id="toggle-epitopes" type="checkbox" checked /> <span id="label-toggle-epitopes">Epitopy A</span></label>
+              <label id="wrap-toggle-epitopes" class="inline-check"><input id="toggle-epitopes" type="checkbox" checked /> <span id="label-toggle-epitopes">Epitopy A</span></label>
+              <label id="wrap-toggle-active-sites" class="inline-check" hidden><input id="toggle-active-sites" type="checkbox" checked /> <span id="label-toggle-active-sites">Aktivní místa A</span></label>
               <label class="inline-check"><input id="toggle-motif" type="checkbox" checked /> <span id="label-toggle-motif">Aktivní pLM motiv</span></label>
               <button id="reset-3d-btn" type="button" class="btn btn-small">Vycentrovat</button>
               <button id="download-pdb-btn" type="button" class="btn btn-small">Stáhnout superponované PDB</button>
