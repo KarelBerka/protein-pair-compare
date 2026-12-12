@@ -8,21 +8,29 @@ import sys
 from pathlib import Path
 
 from protein_pair_compare import __version__
+from protein_pair_compare.enzyme import CREEP_VALID_SPLITS
 from protein_pair_compare.pipeline import batch_compare, compare_proteins
-from protein_pair_compare.plm import DEFAULT_PLM_MODEL
+from protein_pair_compare.plm import DEFAULT_PLM_MODEL, PLM_MODEL_ALIASES
 from protein_pair_compare.viz.plots import plot_batch_map
 
 
 def _add_shared_args(parser: argparse.ArgumentParser) -> None:
+    aliases_txt = ", ".join(PLM_MODEL_ALIASES.keys())
     parser.add_argument(
         "--no-plm",
         action="store_true",
-        help="Skip ESM-2 protein language model analysis (fast sequence + 3D mode without PyTorch).",
+        help="Skip protein language model analysis (fast sequence + 3D mode without PyTorch).",
     )
     parser.add_argument(
         "--plm-model",
         default=DEFAULT_PLM_MODEL,
-        help=f"HuggingFace ESM-2 model identifier (default: {DEFAULT_PLM_MODEL}).",
+        help=f"pLM backbone alias ({aliases_txt}) or HuggingFace repo ID (default: {DEFAULT_PLM_MODEL}).",
+    )
+    parser.add_argument(
+        "--zs-mode",
+        choices=("wt-marginal", "masked-marginal", "off"),
+        default="wt-marginal",
+        help="Zero-shot ΔLLR substitution scoring mode for MLM backbones (default: wt-marginal).",
     )
     parser.add_argument(
         "--motif-window",
@@ -34,6 +42,22 @@ def _add_shared_args(parser: argparse.ArgumentParser) -> None:
         "--allergen",
         action="store_true",
         help="Enable opt-in FAO/WHO allergenicity rules (symmetric 80-AA >=35%% & exact >=6/8-AA peptides).",
+    )
+    parser.add_argument(
+        "--enzyme",
+        action="store_true",
+        help="Enable opt-in enzyme catalytic layer (UniProt EC hierarchy, Rhea reactions, active-site 3D RMSD).",
+    )
+    parser.add_argument(
+        "--enzyme-creep",
+        action="store_true",
+        help="Enable opt-in enzyme layer plus Frances Arnold lab's pretrained CREEP enzyme-reaction cosine.",
+    )
+    parser.add_argument(
+        "--creep-split",
+        choices=CREEP_VALID_SPLITS,
+        default="easy_split",
+        help="CARE pretrained checkpoint split for --enzyme-creep (default: easy_split).",
     )
     parser.add_argument(
         "--regions",
@@ -67,7 +91,10 @@ def _add_shared_args(parser: argparse.ArgumentParser) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="protein-pair-compare",
-        description="Compare protein pairs across sequence, 3D structure (TM-align + DSSP + RSA), and optional pLM (ESM-2).",
+        description=(
+            "Compare protein pairs across sequence, 3D structure (TM-align + DSSP + RSA), "
+            "optional pLM (ESM-2 / ESM-C / ProstT5 + zero-shot ΔLLR), and opt-in enzyme / CREEP layers."
+        ),
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -118,10 +145,14 @@ def main(argv: list[str] | None = None) -> int:
             trim_signal=not args.no_trim_signal,
             run_plm=not args.no_plm,
             plm_model=args.plm_model,
+            zs_mode=args.zs_mode,
             motif_window=args.motif_window,
             highlight_regions_a=args.regions,
             regions_label=args.regions_label,
             include_allergenicity=args.allergen,
+            include_enzyme=args.enzyme or args.enzyme_creep,
+            run_creep=args.enzyme_creep,
+            creep_split=args.creep_split,
             cache_dir=args.cache_dir,
         )
         written = result.save_outputs(
@@ -159,10 +190,14 @@ def main(argv: list[str] | None = None) -> int:
             trim_signal=not args.no_trim_signal,
             run_plm=not args.no_plm,
             plm_model=args.plm_model,
+            zs_mode=args.zs_mode,
             motif_window=args.motif_window,
             highlight_regions_a=args.regions,
             regions_label=args.regions_label,
             include_allergenicity=args.allergen,
+            include_enzyme=args.enzyme or args.enzyme_creep,
+            run_creep=args.enzyme_creep,
+            creep_split=args.creep_split,
             cache_dir=args.cache_dir,
             save_reports_dir=(out_dir / "reports") if args.save_reports else None,
         )

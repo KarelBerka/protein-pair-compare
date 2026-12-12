@@ -1,5 +1,14 @@
-"""protein-pair-compare: Pairwise protein comparison across sequence, 3D structure, and pLM embeddings."""
+"""protein-pair-compare: Pairwise protein comparison across sequence, 3D structure, pLM, zero-shot ΔLLR, and enzymes."""
 
+from protein_pair_compare.enzyme import (
+    CREEP_HF_REPO,
+    CREEP_VALID_SPLITS,
+    clear_creep_caches,
+    compare_ec_hierarchy,
+    compute_creep_similarity,
+    compute_enzyme_layer,
+    extract_creep_embedding,
+)
 from protein_pair_compare.pipeline import (
     ComparisonResult,
     batch_compare,
@@ -8,13 +17,18 @@ from protein_pair_compare.pipeline import (
 )
 from protein_pair_compare.plm import (
     DEFAULT_PLM_MODEL,
+    PLM_MODEL_ALIASES,
     clear_plm_caches,
     compute_eba_matrix,
     compute_plm_layer,
+    compute_zero_shot_substitutions,
+    detect_plm_family,
     extract_per_residue_embeddings,
+    extract_per_residue_embeddings_with_logits,
     find_top_motifs,
     is_plm_available,
     local_plm_alignment,
+    resolve_plm_model,
 )
 from protein_pair_compare.sequence import (
     build_blosum_matrix,
@@ -43,11 +57,14 @@ from protein_pair_compare.viz import (
     plot_similarity_matrices,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "__version__",
+    "CREEP_HF_REPO",
+    "CREEP_VALID_SPLITS",
     "DEFAULT_PLM_MODEL",
+    "PLM_MODEL_ALIASES",
     "ComparisonResult",
     "assign_secondary_structure_dssp",
     "batch_compare",
@@ -57,15 +74,23 @@ __all__ = [
     "build_pdb_string",
     "build_pdbekb_widget_html",
     "build_py3dmol_view",
+    "clear_creep_caches",
     "clear_plm_caches",
+    "compare_ec_hierarchy",
     "compare_loaded_proteins",
     "compare_proteins",
+    "compute_creep_similarity",
     "compute_eba_matrix",
+    "compute_enzyme_layer",
     "compute_plm_layer",
     "compute_rsa_shrake_rupley",
     "compute_sequence_layer",
     "compute_structure_layer",
+    "compute_zero_shot_substitutions",
+    "detect_plm_family",
+    "extract_creep_embedding",
     "extract_per_residue_embeddings",
+    "extract_per_residue_embeddings_with_logits",
     "fao_who_80aa_check",
     "find_top_motifs",
     "is_plm_available",
@@ -76,5 +101,6 @@ __all__ = [
     "plot_1d_profile",
     "plot_batch_map",
     "plot_similarity_matrices",
+    "resolve_plm_model",
     "superpose_coords_verified",
 ]

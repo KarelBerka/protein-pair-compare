@@ -11,10 +11,14 @@ from protein_pair_compare.plm import (
     clear_plm_caches,
     compute_eba_matrix,
     compute_plm_layer,
+    detect_plm_family,
     extract_per_residue_embeddings,
+    extract_per_residue_embeddings_with_logits,
     get_plm_model,
     local_plm_alignment,
+    resolve_plm_model,
 )
+from protein_pair_compare.sequence import compute_sequence_layer
 from protein_pair_compare.structure_align import compute_structure_layer
 from protein_pair_compare.structures import load_protein
 
@@ -124,3 +128,58 @@ def test_compute_plm_layer_end_to_end(helix_pair_pdbs, mock_esm_env):
     assert plm["plm_aln_len"] > 10
     assert len(plm["motifs_records"]) >= 1
     assert "Overlap (Active Site)" in plm["motifs_df"].columns
+    assert plm["zero_shot"] is not None
+    zs = plm["zero_shot"]
+    assert zs["mode"] == "wt-marginal"
+    assert zs["n_substituted"] >= 1
+    assert np.all((zs["entropy_1d"] >= 0.0) & (zs["entropy_1d"] <= np.log2(20) + 1e-4))
+    assert not zs["disruptive_df"].empty
+
+
+def test_plm_model_aliases_and_family_detection():
+    assert resolve_plm_model("esm2-150m") == "facebook/esm2_t30_150M_UR50D"
+    assert resolve_plm_model("esmc-300m") == "Synthyra/ESMplusplus_small"
+    assert resolve_plm_model("prostt5") == "Rostlab/ProstT5"
+    assert resolve_plm_model("custom/org-model") == "custom/org-model"
+
+    assert detect_plm_family("facebook/esm2_t30_150M_UR50D") == "esm2"
+    assert detect_plm_family("Synthyra/ESMplusplus_small") == "esmc"
+    assert detect_plm_family("biohub/ESMC-300M") == "esmc"
+    assert detect_plm_family("Rostlab/ProstT5") == "prostt5"
+
+
+def test_multi_backbone_esmc_and_prostt5_and_zero_shot_modes(helix_pair_pdbs, mock_esm_env):
+    path_a, path_b = helix_pair_pdbs
+    prot_a = load_protein(str(path_a))
+    prot_b = load_protein(str(path_b))
+    seq_res = compute_sequence_layer(prot_a["seq"], prot_b["seq"], prot_a["resnums"], prot_b["resnums"])
+    st = compute_structure_layer(prot_a, prot_b)
+
+    # ESM-C with masked-marginal ΔLLR (uses trust_remote_code=True + batched masking)
+    plm_esmc = compute_plm_layer(
+        prot_a, prot_b, st, model_name="esmc-300m", seq_res=seq_res, zs_mode="masked-marginal"
+    )
+    assert plm_esmc["model_family"] == "esmc"
+    assert plm_esmc["model_name"] == "Synthyra/ESMplusplus_small"
+    assert any(
+        kind == "mlm" and "ESMplusplus_small" in name and kwargs.get("trust_remote_code") is True
+        for kind, name, kwargs in mock_esm_env["loaded_models"]
+    )
+    assert plm_esmc["zero_shot"] is not None
+    assert plm_esmc["zero_shot"]["mode"] == "masked-marginal"
+    # Identical aligned sites must score exactly 0.0
+    dllr = plm_esmc["zero_shot"]["dllr_1d"]
+    assert np.any(dllr == 0.0)
+
+    # Zero-shot explicitly disabled
+    plm_off = compute_plm_layer(prot_a, prot_b, st, model_name="esmc-300m", seq_res=seq_res, zs_mode="off")
+    assert plm_off["zero_shot"] is None
+
+    # ProstT5 encoder-only (<AA2fold> prefix, 1024-dim embeddings, no MLM logits -> zero_shot is None)
+    emb_p5, pool_p5, lp_p5 = extract_per_residue_embeddings_with_logits(prot_a["seq"], "prostt5")
+    assert emb_p5.shape == (len(prot_a["seq"]), 1024)
+    assert pool_p5.shape == (1024,)
+    assert lp_p5 is None
+    plm_p5 = compute_plm_layer(prot_a, prot_b, st, model_name="prostt5", seq_res=seq_res, zs_mode="wt-marginal")
+    assert plm_p5["model_family"] == "prostt5"
+    assert plm_p5["zero_shot"] is None

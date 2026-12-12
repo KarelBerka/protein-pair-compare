@@ -56,8 +56,16 @@ def build_pdbekb_payload(result: ComparisonResult) -> dict[str, Any]:
     seq_res = result.seq_res
     struct_res = result.struct_res
     plm_res = result.plm_res
+    enzyme_res = result.enzyme_res
     has_plm = plm_res is not None
+    zs = plm_res.get("zero_shot") if has_plm else None
+    has_zero_shot = zs is not None
+    has_enzyme = enzyme_res is not None
+    has_creep = bool(enzyme_res and enzyme_res.get("creep") is not None)
     has_allergen = bool(result.include_allergenicity and seq_res.get("fao_80") and seq_res.get("kmers"))
+
+    family_labels = {"esm2": "ESM-2", "esmc": "ESM-C", "prostt5": "ProstT5"}
+    plm_family_label = family_labels.get(plm_res.get("model_family", "esm2"), "pLM") if has_plm else None
 
     la = len(prot_a["seq"])
     if has_plm:
@@ -107,6 +115,30 @@ def build_pdbekb_payload(result: ComparisonResult) -> dict[str, Any]:
         }
         for s, e in _merge_contiguous_indices(reg_indices)
     ]
+
+    active_site_spans: list[dict[str, Any]] = []
+    if has_enzyme:
+        for site in prot_a.get("active_sites") or []:
+            s_rn = int(site["start"])
+            e_rn = int(site.get("end", s_rn))
+            matched = [i for i, rn in enumerate(resnums_a) if s_rn <= rn <= e_rn]
+            if not matched:
+                continue
+            ms, me = matched[0], matched[-1]
+            lbl = (
+                f"{seq_a[ms]}{resnums_a[ms]}"
+                if ms == me
+                else f"{resnums_a[ms]}–{resnums_a[me]}"
+            )
+            active_site_spans.append({
+                "start": ms,
+                "end": me,
+                "resStart": resnums_a[ms],
+                "resEnd": resnums_a[me],
+                "label": lbl,
+                "desc": str(site.get("description") or "Active site"),
+            })
+    has_active_sites = len(active_site_spans) > 0
 
     tm_indices = [i for i in range(la) if int(struct_res["aligned_pair_b"][i]) >= 0]
     tm_spans = [
@@ -202,11 +234,23 @@ def build_pdbekb_payload(result: ComparisonResult) -> dict[str, Any]:
             "faoPos": bool(seq_res["fao_80"]["fao_who_80aa_positive"]) if has_allergen else False,
             "tmMax": round(float(struct_res["tm_max"]), 3),
             "rmsd": round(float(struct_res["rmsd_A"]), 2),
+            "plmFamily": plm_family_label,
             "ebaMean": round(float(plm_res["plm_mean_eba"]), 2) if has_plm else None,
             "plmNorm": round(float(plm_res["plm_aln"]["norm_score"]), 3) if has_plm else None,
+            "zsMode": zs["mode"] if has_zero_shot else None,
+            "zsMeanDllr": _num_or_none(zs["mean_dllr_substituted"], 2) if has_zero_shot else None,
+            "zsDisruptivePct": _num_or_none(zs["frac_disruptive_2_pct"], 1) if has_zero_shot else None,
+            "ecLevel": enzyme_res["ec"]["max_match_level"] if has_enzyme else None,
+            "ecLabel": enzyme_res["ec"]["match_label"] if has_enzyme else None,
+            "sharedRheaCount": len(enzyme_res["shared_rhea"]) if has_enzyme else None,
+            "creepCos": _num_or_none(enzyme_res["creep"]["cosine_similarity"], 3) if has_creep else None,
         },
         "flags": {
             "hasPlm": has_plm,
+            "hasZeroShot": has_zero_shot,
+            "hasEnzyme": has_enzyme,
+            "hasActiveSites": has_active_sites,
+            "hasCreep": has_creep,
             "hasAllergen": has_allergen,
             "hasRsa": has_rsa,
             "hasSs": has_ss,
@@ -217,6 +261,7 @@ def build_pdbekb_payload(result: ComparisonResult) -> dict[str, Any]:
         "tracks": {
             "ssRuns": _ss_runs(prot_a["ss"][:la]),
             "regions": reg_spans,
+            "activeSites": active_site_spans,
             "tmSpans": tm_spans,
             "kmers": kmer_spans,
             "motifs": motif_spans,
@@ -233,6 +278,8 @@ def build_pdbekb_payload(result: ComparisonResult) -> dict[str, Any]:
             "ebaMax": [_num_or_none(x, 2) for x in eba_row_max] if eba_row_max is not None else None,
             "cosAligned": [_num_or_none(x, 3) for x in plm_res["plm_cos_aligned_1d"][:la]] if has_plm else None,
             "cosMax": [_num_or_none(x, 3) for x in cos_row_max] if cos_row_max is not None else None,
+            "zsDllr": [_num_or_none(x, 2) for x in zs["dllr_1d"][:la]] if has_zero_shot else None,
+            "zsEntropy": [_num_or_none(x, 2) for x in zs["entropy_1d"][:la]] if has_zero_shot else None,
             "consSeq": [_num_or_none(x, 3) for x in seq_norm],
             "consStruct": [_num_or_none(x, 3) for x in struct_norm],
             "consPlm": [_num_or_none(x, 3) for x in plm_norm] if plm_norm is not None else None,
@@ -253,10 +300,21 @@ def build_pdbekb_widget_html(
     uid = widget_id or ("pdbekb_" + uuid.uuid4().hex[:10])
     data_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
     header_display = "display:none;" if hide_header else ""
-    plm_option = '<option value="plm">pLM (ESM-2 EBA)</option>' if payload["flags"]["hasPlm"] else ""
+    plm_fam = payload["summary"].get("plmFamily") or "pLM"
+    plm_option = f'<option value="plm">pLM ({plm_fam} EBA)</option>' if payload["flags"]["hasPlm"] else ""
     plm_legend = (
         '<span><i class="pk-swatch" style="background:#9333ea;"></i>pLM EBA Z</span>'
         if payload["flags"]["hasPlm"]
+        else ""
+    )
+    zs_legend = (
+        '<span><i class="pk-swatch" style="background:#dc2626;"></i>ΔLLR disruptive (≤−2)</span>'
+        if payload["flags"]["hasZeroShot"]
+        else ""
+    )
+    act_legend = (
+        '<span><i class="pk-swatch" style="background:#f59e0b;"></i>Active site (UniProt)</span>'
+        if payload["flags"]["hasActiveSites"]
         else ""
     )
     reg_lbl_esc = (
@@ -466,6 +524,7 @@ def build_pdbekb_widget_html(
     <button class="pk-btn" data-action="zoom-in">Zoom +</button>
     <button class="pk-btn" data-action="zoom-out">Zoom −</button>
     <button class="pk-btn" data-action="zoom-reg" style="display:none;">{reg_lbl_esc}</button>
+    <button class="pk-btn" data-action="zoom-active" style="display:none;">Active Sites</button>
     <button class="pk-btn" data-action="zoom-motif" style="display:none;">Motif #1</button>
     <div class="pk-sep"></div>
     <label style="color:#475569;">Pairing B:</label>
@@ -492,6 +551,7 @@ def build_pdbekb_widget_html(
     <span><i class="pk-swatch" style="background:#f472b6;"></i>3₁₀-helix (G)</span>
     <span><i class="pk-swatch" style="background:#eab308;"></i>β-strand (E)</span>
     {reg_legend}
+    {act_legend}
     <span><i class="pk-swatch" style="background:#0d9488;"></i>RSA exposed (≥20%)</span>
     <span><i class="pk-swatch" style="background:#0053d6;"></i>pLDDT &gt;90</span>
     <span><i class="pk-swatch" style="background:#65cbf3;"></i>70–90</span>
@@ -499,6 +559,7 @@ def build_pdbekb_widget_html(
     <span><i class="pk-swatch" style="background:#ff7d45;"></i>&lt;50</span>
     <span><i class="pk-swatch" style="background:#16a34a;"></i>3D proximity</span>
     {plm_legend}
+    {zs_legend}
   </div>
 
 <script>
@@ -547,7 +608,10 @@ def build_pdbekb_widget_html(
     {{ txt: `Seq. identity: ${{s.seqIdent}}%`, cls: "" }},
     ...(DATA.flags.hasAllergen ? [{{ txt: `FAO/WHO 80-AA: ${{s.fao80}}%`, cls: s.faoPos ? "pos" : "" }}] : []),
     {{ txt: `TM-score: ${{s.tmMax}} (RMSD ${{s.rmsd}} Å)`, cls: s.tmMax >= 0.5 ? "good" : "" }},
-    ...(DATA.flags.hasPlm ? [{{ txt: `pLM EBA Z: ${{s.ebaMean}}`, cls: s.ebaMean >= 2.0 ? "good" : "" }}] : []),
+    ...(DATA.flags.hasPlm ? [{{ txt: `${{s.plmFamily || "pLM"}} EBA Z: ${{s.ebaMean}}`, cls: s.ebaMean >= 2.0 ? "good" : "" }}] : []),
+    ...(DATA.flags.hasZeroShot && s.zsMeanDllr !== null ? [{{ txt: `Mean ΔLLR: ${{s.zsMeanDllr}}`, cls: s.zsMeanDllr <= -2.0 ? "pos" : "" }}] : []),
+    ...(DATA.flags.hasEnzyme && s.ecLevel !== null ? [{{ txt: `EC match: L${{s.ecLevel}}/4`, cls: s.ecLevel >= 3 ? "good" : "" }}] : []),
+    ...(DATA.flags.hasCreep && s.creepCos !== null ? [{{ txt: `CREEP cos: ${{s.creepCos}}`, cls: s.creepCos >= 0.6 ? "good" : "" }}] : []),
   ];
   badgeDefs.forEach(b => {{
     const span = document.createElement("span");
@@ -557,6 +621,7 @@ def build_pdbekb_widget_html(
   }});
 
   if (DATA.flags.hasRegions) root.querySelector('[data-action="zoom-reg"]').style.display = "";
+  if (DATA.flags.hasActiveSites) root.querySelector('[data-action="zoom-active"]').style.display = "";
   if (DATA.flags.hasMotifs) root.querySelector('[data-action="zoom-motif"]').style.display = "";
 
   const bodyEl = root.querySelector('[data-role="body"]');
@@ -635,6 +700,7 @@ def build_pdbekb_widget_html(
         ...(DATA.flags.hasRsa ? [{{ id: "rsa", name: "Solvent Accessibility (RSA)", meta: "Shrake-Rupley (0–100%, 20% cutoff)", h: 42 }}] : []),
         {{ id: "plddt", name: DATA.protA.isAlphaFold ? "Confidence (pLDDT)" : "B-factor", meta: DATA.protA.isAlphaFold ? "AlphaFold DB (0–100)" : "Experimental B-factor (Å²)", h: 22 }},
         ...(DATA.flags.hasRegions ? [{{ id: "regions", name: `${{DATA.regionsLabel}} (A)`, meta: `${{DATA.tracks.regions.length}} segments`, h: 26 }}] : []),
+        ...(DATA.flags.hasActiveSites ? [{{ id: "active_sites", name: "Active Sites (UniProt)", meta: `${{DATA.tracks.activeSites.length}} catalytic sites (click to focus)`, h: 26 }}] : []),
       ],
     }},
     {{
@@ -657,10 +723,11 @@ def build_pdbekb_widget_html(
     }},
     ...(DATA.flags.hasPlm ? [{{
       id: "sec_plm",
-      title: "3. pLM Similarity (ESM-2 & EBA Z-Score)",
+      title: `3. pLM Similarity (${{DATA.summary.plmFamily || "pLM"}} & EBA Z-Score)`,
       tracks: [
         {{ id: "eba", name: "pLM EBA Z-Score", meta: "Bars = local pLM, line = max in B (Z=2)", h: 50 }},
         {{ id: "cos", name: "pLM Cosine Similarity", meta: "Per-residue cosine (aligned / max in B)", h: 22 }},
+        ...(DATA.flags.hasZeroShot ? [{{ id: "zs_dllr", name: "Zero-Shot Impact (ΔLLR)", meta: `Substitutions in B vs A (${{DATA.summary.zsMode}}, dashed = −2)`, h: 50 }}] : []),
         ...(DATA.flags.hasMotifs ? [{{ id: "motifs", name: "Top 5 pLM Motifs", meta: "Click a block to zoom in", h: 34 }}] : []),
       ],
     }}] : []),
@@ -776,6 +843,10 @@ def build_pdbekb_widget_html(
       const w = Math.max(2, ((reg.end - reg.start + 1) / N) * W);
       elSvg("rect", {{ x, y: h - 7, width: w, height: 5, fill: "#dc2626", opacity: 0.85, rx: 1 }}, svg);
     }});
+    (DATA.tracks.activeSites || []).forEach(site => {{
+      const x = ((site.start + 0.5) / N) * W;
+      elSvg("circle", {{ cx: x, cy: h - 11, r: 3, fill: "#f59e0b", stroke: "#0f766e", "stroke-width": 0.9 }}, svg);
+    }});
 
     const bx = (state.viewStart / N) * W;
     const bw = Math.max(8, ((state.viewEnd - state.viewStart + 1) / N) * W);
@@ -879,7 +950,7 @@ def build_pdbekb_widget_html(
     const rw = resWidth();
     const s = state.viewStart, e = state.viewEnd;
 
-    if (["rsa", "blosum", "win_ident", "sim3d", "eba"].includes(tid)) {{
+    if (["rsa", "blosum", "win_ident", "sim3d", "eba", "zs_dllr"].includes(tid)) {{
       DATA.tracks.regions.forEach(reg => {{
         const es = Math.max(s, reg.start), ee = Math.min(e, reg.end);
         if (es <= ee) {{
@@ -938,6 +1009,27 @@ def build_pdbekb_widget_html(
         if (w > reg.label.length * 6.2 + 6) {{
           const t = elSvg("text", {{ x: x + w / 2, y: h / 2 + 3.5, "font-size": 9.5, fill: "#fff", "font-weight": 600, "text-anchor": "middle", "pointer-events": "none" }}, svg);
           t.textContent = reg.label;
+        }}
+      }});
+    }}
+    else if (tid === "active_sites" && DATA.flags.hasActiveSites) {{
+      elSvg("line", {{ x1: 0, y1: h / 2, x2: W, y2: h / 2, stroke: "#e2e8f0", "stroke-width": 1.5 }}, svg);
+      DATA.tracks.activeSites.forEach(site => {{
+        const ss = Math.max(s, site.start), se = Math.min(e, site.end);
+        if (ss > se) return;
+        const cx = idxToX(ss) + Math.max(2, (se - ss + 1) * rw) / 2;
+        const cy = h / 2;
+        const r = 7;
+        const pts = `${{cx}},${{cy - r}} ${{cx + r}},${{cy}} ${{cx}},${{cy + r}} ${{cx - r}},${{cy}}`;
+        const poly = elSvg("polygon", {{ points: pts, fill: "#f59e0b", stroke: "#0f766e", "stroke-width": 1.4, style: "cursor:pointer;" }}, svg);
+        poly.addEventListener("click", (ev) => {{
+          ev.stopPropagation();
+          setView(site.start - 10, site.end + 10);
+          emit("ppc:range-select", {{ kind: "active-site", resAStart: site.resStart, resAEnd: site.resEnd, label: site.label }});
+        }});
+        if (rw >= 6) {{
+          const t = elSvg("text", {{ x: cx + r + 3, y: cy + 3.5, "font-size": 9.2, fill: "#0f766e", "font-weight": 700, "pointer-events": "none" }}, svg);
+          t.textContent = site.label;
         }}
       }});
     }}
@@ -1075,6 +1167,33 @@ def build_pdbekb_widget_html(
         elSvg("rect", {{ x: idxToX(i), y: 4, width: Math.max(0.9, rw + 0.15), height: h - 8, fill: magmaColor(t) }}, svg);
       }}
     }}
+    else if (tid === "zs_dllr" && DATA.flags.hasZeroShot) {{
+      const dllrArr = DATA.tracks.zsDllr;
+      const yMin = -8.0, yMax = 4.0;
+      const mapY = (val) => h - 4 - ((Math.max(yMin, Math.min(yMax, val)) - yMin) / (yMax - yMin)) * (h - 8);
+      const y0 = mapY(0.0);
+      elSvg("line", {{ x1: 0, y1: y0, x2: W, y2: y0, stroke: "#94a3b8", "stroke-width": 1 }}, svg);
+      elSvg("line", {{ x1: 0, y1: mapY(-2.0), x2: W, y2: mapY(-2.0), stroke: "#ef4444", "stroke-dasharray": "4,3", "stroke-width": 1 }}, svg);
+      elSvg("line", {{ x1: 0, y1: mapY(-4.0), x2: W, y2: mapY(-4.0), stroke: "#b91c1c", "stroke-dasharray": "2,3", "stroke-width": 0.8, opacity: 0.7 }}, svg);
+
+      for (let i = s; i <= e; i++) {{
+        const v = dllrArr[i];
+        if (v === null || v === undefined) continue;
+        const x = idxToX(i);
+        const bw = Math.max(1.0, rw - 0.25);
+        if (v === 0) {{
+          elSvg("rect", {{ x, y: y0 - 0.8, width: bw, height: 1.6, fill: "#cbd5e1" }}, svg);
+        }} else if (v < 0) {{
+          const yv = mapY(v);
+          const col = v <= -4.0 ? "#b91c1c" : (v <= -2.0 ? "#ef4444" : "#fca5a5");
+          elSvg("rect", {{ x, y: y0, width: bw, height: Math.max(1.2, yv - y0), fill: col, opacity: 0.9 }}, svg);
+        }} else {{
+          const yv = mapY(v);
+          const col = v >= 1.0 ? "#16a34a" : "#86efac";
+          elSvg("rect", {{ x, y: yv, width: bw, height: Math.max(1.2, y0 - yv), fill: col, opacity: 0.88 }}, svg);
+        }}
+      }}
+    }}
     else if (tid === "motifs" && DATA.flags.hasPlm) {{
       DATA.tracks.motifs.forEach((m, idx) => {{
         const ms = Math.max(s, m.start), me = Math.min(e, m.end);
@@ -1148,6 +1267,9 @@ def build_pdbekb_widget_html(
     const rsa = DATA.protA.rsa[idx];
     const plddt = DATA.protA.plddt[idx];
     const isReg = DATA.tracks.regions.some(reg => idx >= reg.start && idx <= reg.end);
+    const hitActive = DATA.flags.hasActiveSites
+      ? DATA.tracks.activeSites.find(site => idx >= site.start && idx <= site.end)
+      : null;
     const hitMotifs = DATA.flags.hasPlm
       ? DATA.tracks.motifs.filter(m => idx >= m.start && idx <= m.end).map(m => `#${{m.rank}}`).join(", ")
       : "";
@@ -1169,19 +1291,29 @@ def build_pdbekb_widget_html(
       const cosA = DATA.tracks.cosAligned[idx];
       const cosM = DATA.tracks.cosMax[idx];
       plmRows = `
-        <span class="pk-tt-k">pLM pair (ESM-2):</span><span class="pk-tt-v">${{formatPairShort(pPlm)}}</span>
+        <span class="pk-tt-k">pLM pair (${{DATA.summary.plmFamily || "pLM"}}):</span><span class="pk-tt-v">${{formatPairShort(pPlm)}}</span>
         <span class="pk-tt-k">pLM EBA Z-score:</span><span class="pk-tt-v">${{ebaA !== null ? ebaA : "—"}} (max in B: ${{ebaM}})</span>
         <span class="pk-tt-k">pLM cosine:</span><span class="pk-tt-v">${{cosA !== null ? cosA : "—"}} (max in B: ${{cosM}})</span>
       `;
+      if (DATA.flags.hasZeroShot) {{
+        const dllr = DATA.tracks.zsDllr[idx];
+        const ent = DATA.tracks.zsEntropy[idx];
+        const dllrTag = dllr === null ? "unaligned" : (dllr === 0 ? "0.00 (identical)" : (dllr <= -4 ? `${{dllr}} (strongly disruptive)` : (dllr <= -2 ? `${{dllr}} (disruptive)` : (dllr >= 1 ? `+${{dllr}} (favorable)` : String(dllr)))));
+        plmRows += `
+          <span class="pk-tt-k">Zero-shot ΔLLR:</span><span class="pk-tt-v">${{dllrTag}}</span>
+          <span class="pk-tt-k">Site entropy:</span><span class="pk-tt-v">${{ent !== null ? ent + " bits" : "—"}}</span>
+        `;
+      }}
     }}
 
     return `
       <div class="pk-tt-head">
         <span>${{AA3[aa] || aa}} ${{rn}} (${{aa}})</span>
-        <span>${{isReg ? "🔴 " + DATA.regionsLabel : (SS_NAME[ss] || ss)}}</span>
+        <span>${{hitActive ? "⚡ Active site" : (isReg ? "🔴 " + DATA.regionsLabel : (SS_NAME[ss] || ss))}}</span>
       </div>
       <div class="pk-tt-grid">
         <span class="pk-tt-k">Secondary struct.:</span><span class="pk-tt-v">${{SS_NAME[ss] || ss}}</span>
+        ${{hitActive ? `<span class="pk-tt-k">Catalytic role:</span><span class="pk-tt-v">${{hitActive.desc}}</span>` : ""}}
         ${{rsa !== null ? `<span class="pk-tt-k">Surface (RSA):</span><span class="pk-tt-v">${{rsa}}% (${{rsa >= 20 ? "exposed" : "buried"}})</span>` : ""}}
         <span class="pk-tt-k">${{DATA.protA.isAlphaFold ? "AlphaFold pLDDT:" : "B-factor:"}}</span><span class="pk-tt-v">${{plddt ?? "N/A"}}</span>
         <span class="pk-tt-k">Seq. pair (global):</span><span class="pk-tt-v">${{formatPairShort(pSeq)}} • BLOSUM ${{bG ?? "—"}}</span>
@@ -1257,6 +1389,9 @@ def build_pdbekb_widget_html(
     const plmPill = DATA.flags.hasPlm
       ? `<span class="pk-insp-pill">pLM: ${{DATA.pairs.plm[idx] ? formatPairShort(DATA.pairs.plm[idx]) : "—"}} • EBA Z=${{DATA.tracks.ebaAligned[idx] ?? DATA.tracks.ebaMax[idx]}}</span>`
       : "";
+    const zsPill = DATA.flags.hasZeroShot
+      ? `<span class="pk-insp-pill">ΔLLR: ${{DATA.tracks.zsDllr[idx] !== null ? DATA.tracks.zsDllr[idx] : "—"}} (H=${{DATA.tracks.zsEntropy[idx]}} b)</span>`
+      : "";
 
     inspectorEl.innerHTML = `
       <div class="pk-insp-items">
@@ -1266,6 +1401,7 @@ def build_pdbekb_widget_html(
         <span class="pk-insp-pill">BLOSUM62: ${{bG ?? "—"}}</span>
         <span class="pk-insp-pill">3D: ${{pTm ? formatPairShort(pTm) + " (" + dist + " Å)" : "unaligned"}}</span>
         ${{plmPill}}
+        ${{zsPill}}
       </div>
       <div style="display:flex;gap:6px;">
         <button class="pk-btn" data-insp="prev">◀</button>
@@ -1428,6 +1564,13 @@ def build_pdbekb_widget_html(
     const e = Math.max(...DATA.tracks.regions.map(r => r.end));
     setView(s - 3, e + 3);
     emit("ppc:range-select", {{ kind: "all-regions" }});
+  }};
+  root.querySelector('[data-action="zoom-active"]').onclick = () => {{
+    if (!DATA.tracks.activeSites.length) return;
+    const s = Math.min(...DATA.tracks.activeSites.map(r => r.start));
+    const e = Math.max(...DATA.tracks.activeSites.map(r => r.end));
+    setView(s - 6, e + 6);
+    emit("ppc:range-select", {{ kind: "all-active-sites" }});
   }};
   root.querySelector('[data-action="zoom-motif"]').onclick = () => {{
     if (!DATA.tracks.motifs.length) return;

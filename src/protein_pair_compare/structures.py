@@ -100,12 +100,52 @@ def fetch_uniprot_metadata(uniprot_id: str, timeout: int = 30) -> dict[str, Any]
     seq_len = data.get("sequence", {}).get("length")
 
     signal_end = None
+    active_sites: list[dict[str, Any]] = []
+    binding_sites: list[dict[str, Any]] = []
     for feat in data.get("features", []):
-        if feat.get("type") == "Signal":
-            end_val = feat.get("location", {}).get("end", {}).get("value")
-            if isinstance(end_val, int):
-                signal_end = end_val
-                break
+        ftype = feat.get("type")
+        loc = feat.get("location", {})
+        s_val = loc.get("start", {}).get("value")
+        e_val = loc.get("end", {}).get("value")
+        if ftype == "Signal" and signal_end is None and isinstance(e_val, int):
+            signal_end = e_val
+        elif ftype == "Active site" and isinstance(s_val, int):
+            active_sites.append({
+                "start": s_val,
+                "end": e_val if isinstance(e_val, int) else s_val,
+                "description": feat.get("description") or "Active site",
+            })
+        elif ftype == "Binding site" and isinstance(s_val, int):
+            ligand_name = feat.get("ligand", {}).get("name") or feat.get("description") or "Binding site"
+            binding_sites.append({
+                "start": s_val,
+                "end": e_val if isinstance(e_val, int) else s_val,
+                "description": ligand_name,
+            })
+
+    ec_set: list[str] = []
+    for ec_obj in protein_desc.get("recommendedName", {}).get("ecNumbers", []):
+        val = ec_obj.get("value")
+        if val and val not in ec_set:
+            ec_set.append(val)
+
+    reactions: list[dict[str, Any]] = []
+    for comment in data.get("comments", []):
+        if comment.get("commentType") == "CATALYTIC ACTIVITY":
+            rxn = comment.get("reaction", {})
+            ec_num = rxn.get("ecNumber")
+            if ec_num and ec_num not in ec_set:
+                ec_set.append(ec_num)
+            rhea_ids = [
+                ref.get("id")
+                for ref in rxn.get("reactionCrossReferences", [])
+                if ref.get("database") == "Rhea" and ref.get("id")
+            ]
+            reactions.append({
+                "name": rxn.get("name", ""),
+                "ec_number": ec_num,
+                "rhea_ids": rhea_ids,
+            })
 
     pdb_ids = [
         ref.get("id")
@@ -119,6 +159,10 @@ def fetch_uniprot_metadata(uniprot_id: str, timeout: int = 30) -> dict[str, Any]
         "precursor_len": seq_len,
         "signal_end": signal_end,
         "pdb_ids": pdb_ids,
+        "ec_numbers": ec_set,
+        "reactions": reactions,
+        "active_sites": active_sites,
+        "binding_sites": binding_sites,
     }
 
 
@@ -380,6 +424,10 @@ def load_protein(
         "organism": "N/A",
         "precursor_len": None,
         "signal_end": None,
+        "ec_numbers": [],
+        "reactions": [],
+        "active_sites": [],
+        "binding_sites": [],
     }
 
     if local_path.exists() and local_path.is_file():
@@ -428,6 +476,19 @@ def load_protein(
         compute_annotations=compute_annotations,
     )
 
+    def _shift_sites(sites: list[dict[str, Any]], offset: int) -> list[dict[str, Any]]:
+        shifted = []
+        for s in sites:
+            ns = int(s["start"]) - offset
+            ne = int(s["end"]) - offset
+            if ne >= 1:
+                shifted.append({"start": max(1, ns), "end": ne, "description": s.get("description", "")})
+        return shifted
+
+    offset = int(chain_data["trimmed_signal_len"])
+    active_sites = _shift_sites(meta.get("active_sites", []), offset)
+    binding_sites = _shift_sites(meta.get("binding_sites", []), offset)
+
     return {
         "id": ident,
         "label": label or meta["full_name"],
@@ -436,6 +497,10 @@ def load_protein(
         "structure_path": str(struct_path),
         "full_name": meta["full_name"],
         "organism": meta["organism"],
+        "ec_numbers": meta.get("ec_numbers", []),
+        "reactions": meta.get("reactions", []),
+        "active_sites": active_sites,
+        "binding_sites": binding_sites,
         **chain_data,
     }
 

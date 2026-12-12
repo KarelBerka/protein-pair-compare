@@ -75,8 +75,11 @@ def plot_similarity_matrices(
     axes[1].set_xlabel(f"Protein B: {prot_b['id']} (residues)")
     fig.colorbar(im1, ax=axes[1], fraction=0.046, pad=0.04, label="3D proximity 1/(1+(d/5)²)")
 
-    # Panel 3: pLM (ESM-2 EBA Z-score)
+    # Panel 3: pLM (EBA Z-score)
     if has_plm:
+        fam_lbl = {"esm2": "ESM-2", "esmc": "ESM-C", "prostt5": "ProstT5"}.get(
+            plm_res.get("model_family", "esm2"), "pLM"
+        )
         vmax_eba = max(3.5, float(np.percentile(plm_res["eba_matrix"], 99.5)))
         im2 = axes[2].imshow(
             plm_res["eba_matrix"], origin="lower", aspect="auto", cmap="magma", vmin=-1.5, vmax=vmax_eba
@@ -85,7 +88,7 @@ def plot_similarity_matrices(
             px = [j for _, j in plm_res["plm_aln"]["pairs"]]
             py = [i for i, _ in plm_res["plm_aln"]["pairs"]]
             axes[2].scatter(px, py, s=8, c="cyan", alpha=0.85, label="Local pLM path")
-        axes[2].set_title(f"3. pLM Embeddings (ESM-2 EBA)\nMean EBA Z: {plm_res['plm_mean_eba']:.2f}")
+        axes[2].set_title(f"3. pLM Embeddings ({fam_lbl} EBA)\nMean EBA Z: {plm_res['plm_mean_eba']:.2f}")
         axes[2].set_xlabel(f"Protein B: {prot_b['id']} (residues)")
         fig.colorbar(im2, ax=axes[2], fraction=0.046, pad=0.04, label="EBA Z-score")
 
@@ -131,6 +134,8 @@ def plot_1d_profile(
     struct_res = result.struct_res
     plm_res = result.plm_res
     has_plm = plm_res is not None
+    zs = plm_res.get("zero_shot") if has_plm else None
+    has_zs = zs is not None
 
     la = len(prot_a["seq"])
     lb = len(prot_b["seq"])
@@ -141,17 +146,24 @@ def plot_1d_profile(
     struct_nearest_sim = 1.0 / (1.0 + (struct_res["nearest_dist_1d"][:la] / 5.0) ** 2)
     struct_aligned_sim = 1.0 / (1.0 + (struct_res["aligned_dist_1d"][:la] / 5.0) ** 2)
 
-    n_rows = 3 if has_plm else 2
-    fig, ax = plt.subplots(n_rows, 1, figsize=(15, 2.9 * n_rows), sharex=True)
+    n_rows = 4 if has_zs else (3 if has_plm else 2)
+    fig, ax = plt.subplots(n_rows, 1, figsize=(15, 2.75 * n_rows), sharex=True)
 
     reg_rn_spans = (
         _contiguous_spans([int(rn) for rn in x_pos if int(rn) in result.highlight_regions_a])
         if result.highlight_regions_a
         else []
     )
+    active_rns = (
+        result.enzyme_res["active_site_stats"]["resnums_a"]
+        if (result.enzyme_res is not None and result.enzyme_res.get("active_site_stats"))
+        else []
+    )
     for axis in ax:
         for s_rn, e_rn in reg_rn_spans:
             axis.axvspan(s_rn - 0.5, e_rn + 0.5, color="gold", alpha=0.22)
+        for a_rn in active_rns:
+            axis.axvline(a_rn, color="#f59e0b", ls=":", lw=1.2, alpha=0.8)
 
     ax[0].plot(x_pos, blosum_row_max, color="steelblue", alpha=0.45, lw=1.2, label="Max BLOSUM62 in B")
     ax[0].plot(x_pos, blosum_aligned, color="navy", lw=1.8, label="Aligned position (SW)")
@@ -183,6 +195,22 @@ def plot_1d_profile(
         ax[2].set_ylabel("pLM EBA Z")
         ax[2].legend(loc="upper right", fontsize=8)
         ax[2].grid(alpha=0.25)
+
+    if has_zs and zs is not None:
+        la_zs = len(zs["dllr_1d"])
+        x_zs = np.asarray(prot_a["resnums"][:la_zs])
+        y_zs = np.asarray(zs["dllr_1d"], dtype=float)
+        finite = np.isfinite(y_zs)
+        colors = [
+            "#b91c1c" if v <= -4.0 else ("#ef4444" if v <= -2.0 else ("#fca5a5" if v < 0.0 else ("#16a34a" if v >= 1.0 else "#86efac")))
+            for v in y_zs[finite]
+        ]
+        ax[3].bar(x_zs[finite], y_zs[finite], width=0.85, color=colors, edgecolor="none")
+        ax[3].axhline(0.0, color="#475569", lw=0.9)
+        ax[3].axhline(-2.0, color="#ef4444", ls="--", lw=1.0, label="Disruptive cutoff (ΔLLR = −2.0)")
+        ax[3].set_ylabel(f"Zero-Shot\nΔLLR ({zs['mode']})")
+        ax[3].legend(loc="lower right", fontsize=8)
+        ax[3].grid(alpha=0.25)
 
     ax[-1].set_xlabel(f"Residue position in Protein A ({prot_a['id']})")
     fig.tight_layout()

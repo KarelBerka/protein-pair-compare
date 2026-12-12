@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from protein_pair_compare.pipeline import compare_proteins
+from protein_pair_compare.pipeline import compare_loaded_proteins, compare_proteins
+from protein_pair_compare.structures import load_protein
 from protein_pair_compare.viz.molstar_report import PDBE_MOLSTAR_VERSION, build_molstar_report_html
 from protein_pair_compare.viz.pdbekb import build_pdbekb_widget_html
 
@@ -67,7 +68,35 @@ def test_unified_molstar_report_with_plm_and_sync_hooks(helix_pair_pdbs, mock_es
     assert "viewer.events.hover.subscribe" in report_html
     assert "Binding Site" in report_html
     assert "Offline mode" in report_html
+    assert "Color by ΔLLR" in report_html
+    assert "Zero-Shot Impact (ΔLLR)" in report_html
     _validate_html_scripts_with_node(report_html, tmp_path, "molstar_report")
+
+
+def test_unified_molstar_report_with_enzyme_active_sites_and_creep(helix_pair_pdbs, mock_esm_env, tmp_path: Path):
+    path_a, path_b = helix_pair_pdbs
+    prot_a = load_protein(str(path_a))
+    prot_b = load_protein(str(path_b))
+    prot_a["ec_numbers"] = ["3.4.21.4"]
+    prot_b["ec_numbers"] = ["3.4.21.4"]
+    prot_a["active_sites"] = [{"start": 6, "end": 6, "description": "Proton acceptor"}]
+
+    res = compare_loaded_proteins(
+        prot_a,
+        prot_b,
+        run_plm=True,
+        plm_model="esmc-300m",
+        zs_mode="wt-marginal",
+        include_enzyme=True,
+        run_creep=True,
+    )
+    report_html = build_molstar_report_html(res)
+    assert "Focus Active Sites" in report_html
+    assert "Active Sites (UniProt)" in report_html
+    assert "Color by ΔLLR" in report_html
+    assert "CREEP cos:" in report_html
+    assert "EC match: L4/4" in report_html
+    _validate_html_scripts_with_node(report_html, tmp_path, "molstar_enzyme_report")
 
 
 def test_colab_notebook_json_and_python_syntax():

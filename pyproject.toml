@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "protein-pair-compare"
-version = "0.3.0"
-description = "Pairwise protein comparison across sequence, 3D structure (TM-align + DSSP + RSA), and optional pLM embeddings (ESM-2 + EBA Z-score), with interactive PDBe-KB and PDBe Mol* visualization."
+version = "0.4.0"
+description = "Pairwise protein comparison across sequence, 3D structure (TM-align + DSSP + RSA), multi-backbone pLM embeddings + zero-shot ΔLLR (ESM-2 / ESM-C / ProstT5), and opt-in enzyme / CREEP functional comparison, with synchronized PDBe-KB and PDBe Mol* visualization."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
@@ -18,6 +18,11 @@ keywords = [
     "protein-comparison",
     "tm-align",
     "esm-2",
+    "esm-c",
+    "prostt5",
+    "zero-shot",
+    "enzymes",
+    "creep",
     "pdbe-kb",
     "molstar",
     "allergenicity",
@@ -45,9 +50,13 @@ dependencies = [
 plm = [
     "torch>=2.0",
     "transformers>=4.36",
+    "sentencepiece>=0.1.99",
+    "huggingface_hub>=0.20",
 ]
 colab = [
     "transformers>=4.36",
+    "sentencepiece>=0.1.99",
+    "huggingface_hub>=0.20",
     "py3Dmol>=2.0",
 ]
 viz = [
@@ -56,6 +65,8 @@ viz = [
 all = [
     "torch>=2.0",
     "transformers>=4.36",
+    "sentencepiece>=0.1.99",
+    "huggingface_hub>=0.20",
     "py3Dmol>=2.0",
 ]
 dev = [

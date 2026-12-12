@@ -27,6 +27,41 @@ def _esc_html(text: str) -> str:
     )
 
 
+def _dllr_bucket(val: float | None) -> tuple[str, bool]:
+    """Map a per-residue ΔLLR value to (hex_color, show_sidechain)."""
+    if val is None:
+        return "#cbd5e1", False
+    if val <= -4.0:
+        return "#b91c1c", True
+    if val <= -2.0:
+        return "#ef4444", True
+    if val < -0.5:
+        return "#fca5a5", False
+    if val >= 1.0:
+        return "#16a34a", True
+    return "#e2e8f0", False
+
+
+def _build_zs_molstar_spans(resnums: list[int], dllr_vals: list[float | None]) -> list[dict[str, Any]]:
+    """Group consecutive Chain A residues with the same ΔLLR color bucket into compact Mol* spans."""
+    if not resnums or not dllr_vals:
+        return []
+    spans: list[dict[str, Any]] = []
+    cur_start = resnums[0]
+    cur_end = resnums[0]
+    cur_col, cur_sc = _dllr_bucket(dllr_vals[0])
+    for rn, val in zip(resnums[1:], dllr_vals[1:], strict=True):
+        col, sc = _dllr_bucket(val)
+        if col == cur_col and sc == cur_sc and rn == cur_end + 1:
+            cur_end = rn
+        else:
+            spans.append({"start": cur_start, "end": cur_end, "color": cur_col, "sideChain": cur_sc})
+            cur_start = cur_end = rn
+            cur_col, cur_sc = col, sc
+    spans.append({"start": cur_start, "end": cur_end, "color": cur_col, "sideChain": cur_sc})
+    return spans
+
+
 def build_molstar_report_html(result: ComparisonResult) -> str:
     """Build a standalone HTML report pairing PDBe Mol* (3D) with the PDBe-KB sequence viewer (bi-directional sync)."""
     uid = "ppc_rep_" + uuid.uuid4().hex[:8]
@@ -42,6 +77,12 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
     combined_pdb = build_combined_superposed_pdb(result.prot_a, result.prot_b, result.struct_res)
     pdb_json = json.dumps(combined_pdb).replace("</", "<\\/")
 
+    zs_spans = (
+        _build_zs_molstar_spans(payload["protA"]["resnums"], payload["tracks"]["zsDllr"])
+        if payload["flags"]["hasZeroShot"] and payload["tracks"].get("zsDllr")
+        else []
+    )
+
     # Build initial Mol* selection specs (Chain A blue, Chain B translucent gray, regions crimson, Top-1 motif orange/magenta)
     mol_meta: dict[str, Any] = {
         "protAId": result.prot_a["id"],
@@ -55,6 +96,11 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
             {"start": r["resStart"], "end": r["resEnd"]}
             for r in payload["tracks"]["regions"]
         ],
+        "activeSites": [
+            {"start": s["resStart"], "end": s["resEnd"], "label": s["label"]}
+            for s in payload["tracks"].get("activeSites", [])
+        ],
+        "zsSpans": zs_spans,
         "topMotif": (
             {
                 "resAStart": payload["tracks"]["motifs"][0]["resAStart"],
@@ -78,17 +124,37 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
     tm_cls = "ppc-badge good" if summary["tmMax"] >= 0.5 else "ppc-badge"
     badges_html.append(f'<span class="{tm_cls}">TM-score: {summary["tmMax"]} (RMSD {summary["rmsd"]} Å)</span>')
     if payload["flags"]["hasPlm"]:
+        fam_lbl = _esc_html(summary.get("plmFamily") or "pLM")
         eba_cls = "ppc-badge good" if (summary["ebaMean"] or 0) >= 2.0 else "ppc-badge"
-        badges_html.append(f'<span class="{eba_cls}">pLM EBA Z: {summary["ebaMean"]}</span>')
+        badges_html.append(f'<span class="{eba_cls}">{fam_lbl} EBA Z: {summary["ebaMean"]}</span>')
+    if payload["flags"]["hasZeroShot"] and summary.get("zsMeanDllr") is not None:
+        zs_cls = "ppc-badge pos" if summary["zsMeanDllr"] <= -2.0 else "ppc-badge"
+        badges_html.append(f'<span class="{zs_cls}">Mean ΔLLR: {summary["zsMeanDllr"]}</span>')
+    if payload["flags"]["hasEnzyme"] and summary.get("ecLevel") is not None:
+        ec_cls = "ppc-badge good" if summary["ecLevel"] >= 3 else "ppc-badge"
+        badges_html.append(f'<span class="{ec_cls}">EC match: L{summary["ecLevel"]}/4</span>')
+    if payload["flags"]["hasCreep"] and summary.get("creepCos") is not None:
+        cr_cls = "ppc-badge good" if summary["creepCos"] >= 0.6 else "ppc-badge"
+        badges_html.append(f'<span class="{cr_cls}">CREEP cos: {summary["creepCos"]}</span>')
 
     reg_btn = (
         f'<button class="ppc-btn" id="{uid}_btn_regions">Focus {_esc_html(result.regions_label)}</button>'
         if mol_meta["regions"]
         else ""
     )
+    active_btn = (
+        f'<button class="ppc-btn" id="{uid}_btn_active">Focus Active Sites</button>'
+        if mol_meta["activeSites"]
+        else ""
+    )
     motif_btn = (
         f'<button class="ppc-btn" id="{uid}_btn_motif">Focus Motif #1</button>'
         if mol_meta["topMotif"]
+        else ""
+    )
+    dllr_btn = (
+        f'<button class="ppc-btn" id="{uid}_btn_dllr">Color by ΔLLR</button>'
+        if mol_meta["zsSpans"]
         else ""
     )
     surface_btn = (
@@ -101,10 +167,27 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
         if mol_meta["regions"]
         else ""
     )
+    active_legend = (
+        '<span><i class="ppc-dot" style="background:#f59e0b;"></i>Active Sites (UniProt, A)</span>'
+        if mol_meta["activeSites"]
+        else ""
+    )
     motif_legend = (
         '<span><i class="ppc-dot" style="background:#dd6b20;"></i>Top-1 pLM Motif (A)</span>'
         '<span><i class="ppc-dot" style="background:#b83280;"></i>Top-1 pLM Motif (B)</span>'
         if mol_meta["topMotif"]
+        else ""
+    )
+    dllr_legend = (
+        f'<span id="{uid}_dllr_legend" style="display:none;margin-left:8px;">'
+        '<strong>ΔLLR:</strong> '
+        '<i class="ppc-dot" style="background:#b91c1c;"></i>≤−4 '
+        '<i class="ppc-dot" style="background:#ef4444;margin-left:6px;"></i>−4..−2 '
+        '<i class="ppc-dot" style="background:#fca5a5;margin-left:6px;"></i>−2..−0.5 '
+        '<i class="ppc-dot" style="background:#e2e8f0;margin-left:6px;border:1px solid #cbd5e1;"></i>neutral '
+        '<i class="ppc-dot" style="background:#16a34a;margin-left:6px;"></i>≥+1'
+        '</span>'
+        if mol_meta["zsSpans"]
         else ""
     )
 
@@ -256,8 +339,10 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
       <span class="ppc-mol-title">3D Superposition (PDBe Mol*)</span>
       <button class="ppc-btn" id="{uid}_btn_reset">Reset Camera</button>
       {surface_btn}
+      {dllr_btn}
       <button class="ppc-btn" id="{uid}_btn_spin">Spin</button>
       {reg_btn}
+      {active_btn}
       {motif_btn}
       <span class="ppc-sync-pill" id="{uid}_sync_pill">Bi-directional sync ready (click or hover residues)</span>
     </div>
@@ -266,7 +351,9 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
       <span><i class="ppc-dot" style="background:#2b6cb0;"></i>Chain A: {_esc_html(result.prot_a["id"])} (superposed)</span>
       <span><i class="ppc-dot" style="background:#94a3b8;"></i>Chain B: {_esc_html(result.prot_b["id"])} (reference)</span>
       {reg_legend}
+      {active_legend}
       {motif_legend}
+      {dllr_legend}
     </div>
   </div>
 
@@ -299,39 +386,64 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
   const viewer = new PDBeMolstarPlugin();
   let isReady = false;
   let surfaceOn = false;
+  let dllrMode = false;
   let spinOn = false;
   let syncingFrom3D = false;
 
   function baseSelectData() {{
-    const items = [
-      {{ auth_asym_id: "A", color: "#2b6cb0", opacity: 1.0 }},
-      {{ auth_asym_id: "B", color: "#94a3b8", opacity: 0.72 }},
-    ];
-    META.regions.forEach(r => {{
+    const items = [];
+    if (dllrMode && META.zsSpans && META.zsSpans.length) {{
+      items.push({{ auth_asym_id: "B", color: "#94a3b8", opacity: 0.55 }});
+      META.zsSpans.forEach(sp => {{
+        items.push({{
+          auth_asym_id: "A",
+          beg_auth_seq_id: sp.start,
+          end_auth_seq_id: sp.end,
+          color: sp.color,
+          opacity: 1.0,
+          sideChain: Boolean(sp.sideChain && META.hasFullAtomsA),
+        }});
+      }});
+    }} else {{
+      items.push(
+        {{ auth_asym_id: "A", color: "#2b6cb0", opacity: 1.0 }},
+        {{ auth_asym_id: "B", color: "#94a3b8", opacity: 0.72 }},
+      );
+      META.regions.forEach(r => {{
+        items.push({{
+          auth_asym_id: "A",
+          beg_auth_seq_id: r.start,
+          end_auth_seq_id: r.end,
+          color: "#dc2626",
+          sideChain: META.hasFullAtomsA,
+        }});
+      }});
+      if (META.topMotif) {{
+        items.push({{
+          auth_asym_id: "A",
+          beg_auth_seq_id: META.topMotif.resAStart,
+          end_auth_seq_id: META.topMotif.resAEnd,
+          color: "#dd6b20",
+          sideChain: META.hasFullAtomsA,
+        }});
+        items.push({{
+          auth_asym_id: "B",
+          beg_auth_seq_id: META.topMotif.resBStart,
+          end_auth_seq_id: META.topMotif.resBEnd,
+          color: "#b83280",
+          sideChain: META.hasFullAtomsB,
+        }});
+      }}
+    }}
+    (META.activeSites || []).forEach(s => {{
       items.push({{
         auth_asym_id: "A",
-        beg_auth_seq_id: r.start,
-        end_auth_seq_id: r.end,
-        color: "#dc2626",
+        beg_auth_seq_id: s.start,
+        end_auth_seq_id: s.end,
+        color: "#f59e0b",
         sideChain: META.hasFullAtomsA,
       }});
     }});
-    if (META.topMotif) {{
-      items.push({{
-        auth_asym_id: "A",
-        beg_auth_seq_id: META.topMotif.resAStart,
-        end_auth_seq_id: META.topMotif.resAEnd,
-        color: "#dd6b20",
-        sideChain: META.hasFullAtomsA,
-      }});
-      items.push({{
-        auth_asym_id: "B",
-        beg_auth_seq_id: META.topMotif.resBStart,
-        end_auth_seq_id: META.topMotif.resBEnd,
-        color: "#b83280",
-        sideChain: META.hasFullAtomsB,
-      }});
-    }}
     if (surfaceOn && META.hasFullAtomsA) {{
       items.push({{
         auth_asym_id: "A",
@@ -436,10 +548,12 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
       if (!isReady) return;
       const d = ev.detail || {{}};
       let q = [];
-      if (d.kind === "region") {{
+      if (d.kind === "region" || d.kind === "active-site") {{
         q = [{{ auth_asym_id: "A", beg_auth_seq_id: d.resAStart, end_auth_seq_id: d.resAEnd }}];
       }} else if (d.kind === "all-regions" && META.regions.length) {{
         q = META.regions.map(r => ({{ auth_asym_id: "A", beg_auth_seq_id: r.start, end_auth_seq_id: r.end }}));
+      }} else if (d.kind === "all-active-sites" && META.activeSites && META.activeSites.length) {{
+        q = META.activeSites.map(s => ({{ auth_asym_id: "A", beg_auth_seq_id: s.start, end_auth_seq_id: s.end }}));
       }} else if (d.kind === "motif") {{
         q = [
           {{ auth_asym_id: "A", beg_auth_seq_id: d.resAStart, end_auth_seq_id: d.resAEnd }},
@@ -469,6 +583,16 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
     applyBaseStyle();
   }};
 
+  const btnDllr = document.getElementById("{uid}_btn_dllr");
+  const dllrLegendEl = document.getElementById("{uid}_dllr_legend");
+  if (btnDllr) btnDllr.onclick = () => {{
+    if (!isReady || !META.zsSpans || !META.zsSpans.length) return;
+    dllrMode = !dllrMode;
+    btnDllr.classList.toggle("active", dllrMode);
+    if (dllrLegendEl) dllrLegendEl.style.display = dllrMode ? "" : "none";
+    applyBaseStyle();
+  }};
+
   const btnSpin = document.getElementById("{uid}_btn_spin");
   if (btnSpin) btnSpin.onclick = () => {{
     if (!isReady) return;
@@ -482,6 +606,14 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
     if (!isReady || !META.regions.length) return;
     const q = META.regions.map(r => ({{ auth_asym_id: "A", beg_auth_seq_id: r.start, end_auth_seq_id: r.end }}));
     viewer.visual.focus(q);
+  }};
+
+  const btnActive = document.getElementById("{uid}_btn_active");
+  if (btnActive) btnActive.onclick = () => {{
+    if (!isReady || !META.activeSites || !META.activeSites.length) return;
+    const q = META.activeSites.map(s => ({{ auth_asym_id: "A", beg_auth_seq_id: s.start, end_auth_seq_id: s.end }}));
+    viewer.visual.focus(q);
+    viewer.visual.highlight({{ data: q, color: "#f59e0b" }});
   }};
 
   const btnMotif = document.getElementById("{uid}_btn_motif");

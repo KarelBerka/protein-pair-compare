@@ -124,14 +124,21 @@ def ca_only_pdb(tmp_path: Path) -> Path:
 
 @pytest.fixture()
 def mock_esm_env(monkeypatch: pytest.MonkeyPatch):
-    """Inject a fast deterministic mock torch + transformers stack for offline pLM tests."""
-    from protein_pair_compare.plm import clear_plm_caches
+    """Inject a fast deterministic mock torch + transformers + huggingface_hub stack for offline pLM & CREEP tests."""
+    from protein_pair_compare.enzyme import clear_creep_caches
+    from protein_pair_compare.plm import CANONICAL_AAS, clear_plm_caches
 
     clear_plm_caches()
+    clear_creep_caches()
+
+    aa_to_tok = {aa: idx + 4 for idx, aa in enumerate(CANONICAL_AAS)}
+    aa_to_tok["X"] = 24
+    aa_to_tok["<AA2fold>"] = 25
+    mask_tok = 32
 
     class FakeTensor:
         def __init__(self, arr):
-            self.arr = np.asarray(arr, dtype=np.float32)
+            self.arr = np.asarray(arr)
 
         def to(self, device):
             return self
@@ -145,8 +152,21 @@ def mock_esm_env(monkeypatch: pytest.MonkeyPatch):
         def numpy(self):
             return self.arr
 
+        def unsqueeze(self, dim: int):
+            return FakeTensor(np.expand_dims(self.arr, axis=dim))
+
+        def repeat(self, *sizes: int):
+            return FakeTensor(np.tile(self.arr, sizes))
+
+        def mean(self, dim: int = 1):
+            return FakeTensor(np.mean(self.arr, axis=dim))
+
         def __getitem__(self, idx):
-            return FakeTensor(self.arr[idx])
+            val = self.arr[idx]
+            return FakeTensor(val) if isinstance(val, np.ndarray) else val
+
+        def __setitem__(self, idx, val):
+            self.arr[idx] = val.arr if isinstance(val, FakeTensor) else val
 
     class FakeNoGrad:
         def __enter__(self):
@@ -155,25 +175,122 @@ def mock_esm_env(monkeypatch: pytest.MonkeyPatch):
         def __exit__(self, *args):
             return False
 
+    class FakeLinear:
+        def __init__(self, in_features: int, out_features: int):
+            rng = np.random.default_rng(123)
+            self.w = rng.normal(0.0, 0.08, size=(in_features, out_features)).astype(np.float32)
+
+        def load_state_dict(self, sd):
+            return None
+
+        def to(self, device):
+            return self
+
+        def eval(self):
+            return self
+
+        def __call__(self, x: FakeTensor) -> FakeTensor:
+            return FakeTensor(x.numpy().astype(np.float32) @ self.w)
+
     fake_torch = types.ModuleType("torch")
     fake_torch.__version__ = "2.5.0-mock"
     fake_torch.cuda = types.SimpleNamespace(is_available=lambda: False)
     fake_torch.no_grad = lambda: FakeNoGrad()
+    fake_torch.load = lambda path, map_location="cpu", weights_only=True: {}
+    fake_nn = types.ModuleType("torch.nn")
+    fake_nn.Linear = FakeLinear
+    fake_torch.nn = fake_nn
 
-    state = {"calls": 0}
+    state: dict = {"calls": 0, "loaded_models": [], "hf_downloads": []}
 
     class FakeTokenizer:
+        mask_token_id = mask_tok
+
         @classmethod
-        def from_pretrained(cls, name):
+        def from_pretrained(cls, name, **kwargs):
+            state["loaded_models"].append(("tokenizer", name, kwargs))
             return cls()
 
-        def __call__(self, seq, return_tensors="pt", add_special_tokens=True):
-            return {"input_ids": FakeTensor([ord(c) for c in seq])}
+        def convert_tokens_to_ids(self, tok: str) -> int:
+            return aa_to_tok.get(tok, -1)
 
-    class FakeModel:
+        def __call__(self, seq: str, return_tensors="pt", add_special_tokens=True):
+            if " " in seq:
+                toks = seq.split()
+                ids = [aa_to_tok.get(t, 24) for t in toks] + [2]
+            else:
+                ids = [0] + [aa_to_tok.get(c, 24) for c in seq] + [2]
+            arr = np.asarray([ids], dtype=np.int64)
+            return {
+                "input_ids": FakeTensor(arr),
+                "attention_mask": FakeTensor(np.ones_like(arr)),
+            }
+
+    def _encode_ids(ids_2d: np.ndarray, dim: int) -> tuple[np.ndarray, np.ndarray]:
+        rng = np.random.default_rng(42)
+        aa_vecs = rng.normal(0, 1, size=(64, dim)).astype(np.float32)
+        vocab = 34
+        batch_size, seq_len = ids_2d.shape
+        hidden = np.zeros((batch_size, seq_len, dim), dtype=np.float32)
+        logits = np.zeros((batch_size, seq_len, vocab), dtype=np.float32)
+        aniso = np.ones((1, dim), dtype=np.float32) * 1.4
+        for b in range(batch_size):
+            base = aa_vecs[ids_2d[b] % 64]
+            ctx = np.zeros_like(base)
+            for k in range(-2, 3):
+                ctx += np.roll(base, k, axis=0) * (0.45 if k == 0 else 0.14)
+            hidden[b] = ctx + aniso
+            for pos in range(seq_len):
+                tid = int(ids_2d[b, pos])
+                # Deterministic context-dependent logits over vocab (masked positions predict neighbors)
+                anchor = tid if tid != mask_tok else int(ids_2d[b, max(0, pos - 1)])
+                logits[b, pos, :] = -2.5
+                for aa_i in range(len(CANONICAL_AAS)):
+                    tok_id = aa_i + 4
+                    dist = abs(tok_id - anchor)
+                    logits[b, pos, tok_id] = 3.2 - 0.35 * min(dist, 12)
+        return hidden, logits
+
+    class FakeMaskedLMModel:
+        def __init__(self, dim: int = 64):
+            self.dim = dim
+
         @classmethod
-        def from_pretrained(cls, name):
+        def from_pretrained(cls, name, **kwargs):
+            state["loaded_models"].append(("mlm", name, kwargs))
+            return cls(dim=64)
+
+        def to(self, device):
+            return self
+
+        def eval(self):
+            return self
+
+        def __call__(self, output_hidden_states=False, **inputs):
+            state["calls"] += 1
+            ids = inputs["input_ids"].numpy().astype(int)
+            if ids.ndim == 1:
+                ids = ids[None, :]
+            hidden, logits = _encode_ids(ids, self.dim)
+            h_t = FakeTensor(hidden)
+            l_t = FakeTensor(logits)
+            return types.SimpleNamespace(
+                last_hidden_state=h_t,
+                hidden_states=(h_t,) if output_hidden_states else None,
+                logits=l_t,
+            )
+
+    class FakeT5EncoderModel:
+        @classmethod
+        def from_pretrained(cls, name, **kwargs):
+            state["loaded_models"].append(("t5", name, kwargs))
             return cls()
+
+        def load_state_dict(self, sd):
+            return None
+
+        def half(self):
+            return self
 
         def to(self, device):
             return self
@@ -184,22 +301,30 @@ def mock_esm_env(monkeypatch: pytest.MonkeyPatch):
         def __call__(self, **inputs):
             state["calls"] += 1
             ids = inputs["input_ids"].numpy().astype(int)
-            dim = 64
-            rng = np.random.default_rng(42)
-            aa_vecs = rng.normal(0, 1, size=(128, dim)).astype(np.float32)
-            base = aa_vecs[ids % 128]
-            ctx = np.zeros_like(base)
-            for k in range(-2, 3):
-                ctx += np.roll(base, k, axis=0) * (0.45 if k == 0 else 0.14)
-            aniso = np.ones((1, dim), dtype=np.float32) * 1.4
-            raw = np.vstack([np.zeros((1, dim)), ctx + aniso, np.zeros((1, dim))]).astype(np.float32)
-            return types.SimpleNamespace(last_hidden_state=FakeTensor(raw[None, :, :]))
+            if ids.ndim == 1:
+                ids = ids[None, :]
+            hidden, _ = _encode_ids(ids, dim=1024)
+            return types.SimpleNamespace(last_hidden_state=FakeTensor(hidden))
 
     fake_tf = types.ModuleType("transformers")
     fake_tf.AutoTokenizer = FakeTokenizer
-    fake_tf.AutoModel = FakeModel
+    fake_tf.AutoModel = FakeMaskedLMModel
+    fake_tf.AutoModelForMaskedLM = FakeMaskedLMModel
+    fake_tf.T5Tokenizer = FakeTokenizer
+    fake_tf.T5EncoderModel = FakeT5EncoderModel
+
+    fake_hf = types.ModuleType("huggingface_hub")
+
+    def _fake_hf_download(repo_id: str, filename: str, **kwargs) -> str:
+        state["hf_downloads"].append((repo_id, filename))
+        return f"mock://{repo_id}/{filename}"
+
+    fake_hf.hf_hub_download = _fake_hf_download
 
     monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setitem(sys.modules, "torch.nn", fake_nn)
     monkeypatch.setitem(sys.modules, "transformers", fake_tf)
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hf)
     yield state
     clear_plm_caches()
+    clear_creep_caches()

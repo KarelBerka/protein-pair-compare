@@ -11,10 +11,17 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from protein_pair_compare.plm import DEFAULT_PLM_MODEL, compute_plm_layer
+from protein_pair_compare.enzyme import compute_enzyme_layer
+from protein_pair_compare.plm import DEFAULT_PLM_MODEL, ZeroShotMode, compute_plm_layer
 from protein_pair_compare.sequence import compute_sequence_layer
 from protein_pair_compare.structure_align import compute_structure_layer
 from protein_pair_compare.structures import load_protein, parse_residue_ranges
+
+_PLM_FAMILY_LABELS = {
+    "esm2": "ESM-2",
+    "esmc": "ESM-C",
+    "prostt5": "ProstT5",
+}
 
 
 def _safe_float(val: Any, ndigits: int | None = None) -> float | None:
@@ -37,13 +44,17 @@ class ComparisonResult:
     seq_res: dict[str, Any]
     struct_res: dict[str, Any]
     plm_res: dict[str, Any] | None = None
+    enzyme_res: dict[str, Any] | None = None
     highlight_regions_a: set[int] = field(default_factory=set)
     regions_label: str = "Highlighted Regions"
     include_allergenicity: bool = False
+    include_enzyme: bool = False
+    zs_mode: ZeroShotMode = "wt-marginal"
     motif_window: int = 10
 
     def info_df(self) -> pd.DataFrame:
         """Return a summary table of loaded metadata and structural annotations for Proteins A and B."""
+        show_ec = self.include_enzyme or bool(self.prot_a.get("ec_numbers") or self.prot_b.get("ec_numbers"))
         rows = []
         for role, prot in (("Protein A", self.prot_a), ("Protein B", self.prot_b)):
             valid_rsa = prot["rsa"][np.isfinite(prot["rsa"])]
@@ -51,7 +62,7 @@ class ComparisonResult:
             ss = prot["ss"]
             h_pct = 100.0 * (ss.count("H") + ss.count("G")) / max(len(ss), 1)
             e_pct = 100.0 * ss.count("E") / max(len(ss), 1)
-            rows.append({
+            row: dict[str, Any] = {
                 "Role": role,
                 "Label": prot["label"],
                 "Source": prot["source"],
@@ -62,7 +73,11 @@ class ComparisonResult:
                 "Mean pLDDT / B": round(float(np.mean(prot["plddt"])), 1),
                 "Sec. Struct. (H / E)": f"{h_pct:.0f}% / {e_pct:.0f}%",
                 "Exposed (RSA≥20%)": exposed_pct,
-            })
+            }
+            if show_ec:
+                ecs = prot.get("ec_numbers") or []
+                row["EC Number"] = ", ".join(ecs) if ecs else "—"
+            rows.append(row)
         return pd.DataFrame(rows)
 
     def summary_df(self) -> pd.DataFrame:
@@ -115,9 +130,10 @@ class ComparisonResult:
 
         if self.plm_res is not None:
             plm = self.plm_res
+            fam_lbl = _PLM_FAMILY_LABELS.get(plm.get("model_family", "esm2"), "pLM")
             rows.extend([
                 {
-                    "Layer": "3. pLM (ESM-2)",
+                    "Layer": f"3. pLM ({fam_lbl})",
                     "Metric": "Global cosine similarity (mean-pooled)",
                     "Value": f"{plm['global_cosine']:.3f}",
                     "Interpretation": (
@@ -126,7 +142,7 @@ class ComparisonResult:
                     ),
                 },
                 {
-                    "Layer": "3. pLM (ESM-2 / EBA)",
+                    "Layer": f"3. pLM ({fam_lbl} / EBA)",
                     "Metric": "Local pLM alignment (length / EBA Z / cosine)",
                     "Value": f"{plm['plm_aln_len']} AA / Z={plm['plm_mean_eba']:.2f} / cos={plm['plm_mean_cos']:.3f}",
                     "Interpretation": (
@@ -141,6 +157,50 @@ class ComparisonResult:
                     "Interpretation": "Agreement between language model and 3D geometry",
                 },
             ])
+            zs = plm.get("zero_shot")
+            if zs is not None:
+                mean_txt = f"{zs['mean_dllr_substituted']:.2f}" if np.isfinite(zs["mean_dllr_substituted"]) else "N/A"
+                zs_interp = (
+                    f"Strongly disruptive (ΔLLR ≤ -4): {zs['n_disruptive_4']} sites; "
+                    f"negative ΔLLR flags evolutionarily disfavored substitutions in A's context"
+                )
+                if np.isfinite(zs.get("region_mean_dllr", np.nan)):
+                    zs_interp += f"; {self.regions_label} mean ΔLLR = {zs['region_mean_dllr']:.2f}"
+                rows.append({
+                    "Layer": f"3. pLM Zero-Shot ({zs['mode']})",
+                    "Metric": "Substitution impact (mean ΔLLR / disruptive ≤ -2)",
+                    "Value": f"{mean_txt} / {zs['n_disruptive_2']} of {zs['n_substituted']} ({zs['frac_disruptive_2_pct']:.1f}%)",
+                    "Interpretation": zs_interp,
+                })
+
+        if self.enzyme_res is not None:
+            enz = self.enzyme_res
+            ec = enz["ec"]
+            ec_a_txt = ", ".join(ec["ec_a"]) if ec["ec_a"] else "none"
+            ec_b_txt = ", ".join(ec["ec_b"]) if ec["ec_b"] else "none"
+            rows.append({
+                "Layer": "4. Enzyme (UniProt EC/Rhea)",
+                "Metric": "EC hierarchy match / shared Rhea reactions",
+                "Value": f"A:{ec_a_txt} vs B:{ec_b_txt} / {len(enz['shared_rhea'])} shared Rhea",
+                "Interpretation": ec["match_label"],
+            })
+            act = enz.get("active_site_stats")
+            if act is not None:
+                act_rmsd = f"{act['rmsd_A']:.2f} Å" if np.isfinite(act["rmsd_A"]) else "N/A"
+                rows.append({
+                    "Layer": "4. Enzyme (Active Sites)",
+                    "Metric": "UniProt active-site 3D RMSD / AA conservation",
+                    "Value": f"{act_rmsd} / {act['conserved_aa']}/{act['aligned_res']} ({act['conserved_pct']:.0f}%)",
+                    "Interpretation": f"Aligned {act['aligned_res']} of {act['total_res']} UniProt active-site residues in A",
+                })
+            creep = enz.get("creep")
+            if creep is not None:
+                rows.append({
+                    "Layer": "4. Enzyme (CREEP)",
+                    "Metric": "CREEP contrastive enzyme-reaction cosine",
+                    "Value": f"{creep['cosine_similarity']:.3f}",
+                    "Interpretation": f"256-dim reaction-aligned embedding ({creep['split']}, Arnold lab CARE)",
+                })
 
         if st.get("region_stats"):
             rs = st["region_stats"]
@@ -160,6 +220,12 @@ class ComparisonResult:
             return pd.DataFrame()
         return self.plm_res["motifs_df"]
 
+    def disruptive_substitutions_df(self) -> pd.DataFrame:
+        """Return the Top-10 most disruptive zero-shot substitutions (empty DataFrame if unavailable)."""
+        if self.plm_res is None or self.plm_res.get("zero_shot") is None:
+            return pd.DataFrame()
+        return self.plm_res["zero_shot"]["disruptive_df"]
+
     def per_residue_df(self) -> pd.DataFrame:
         """Return a per-residue profile DataFrame along reference Protein A."""
         cols: dict[str, Any] = {
@@ -176,12 +242,19 @@ class ComparisonResult:
         }
         if self.highlight_regions_a:
             cols["in_highlighted_region_A"] = [int(rn) in self.highlight_regions_a for rn in self.prot_a["resnums"]]
+        if self.enzyme_res is not None and self.enzyme_res.get("active_site_stats"):
+            act_set = set(self.enzyme_res["active_site_stats"]["resnums_a"])
+            cols["is_active_site_A"] = [int(rn) in act_set for rn in self.prot_a["resnums"]]
         if self.plm_res is not None:
             la = len(self.prot_a["seq"])
             cols["plm_eba_aligned"] = np.round(self.plm_res["plm_eba_aligned_1d"][:la], 3)
             cols["plm_eba_max"] = np.round(np.max(self.plm_res["eba_matrix"][:la], axis=1), 3)
             cols["plm_cos_aligned"] = np.round(self.plm_res["plm_cos_aligned_1d"][:la], 3)
             cols["plm_cos_max"] = np.round(np.max(self.plm_res["cos_matrix"][:la], axis=1), 3)
+            zs = self.plm_res.get("zero_shot")
+            if zs is not None:
+                cols["zs_dllr"] = np.round(zs["dllr_1d"][:la], 3)
+                cols["zs_entropy_bits"] = np.round(zs["entropy_1d"][:la], 3)
         return pd.DataFrame(cols)
 
     def interpretation(self) -> str:
@@ -193,33 +266,57 @@ class ComparisonResult:
         if self.include_allergenicity and self.seq_res.get("fao_80"):
             fao_pos = self.seq_res["fao_80"]["fao_who_80aa_positive"]
             if not fao_pos and tm_max >= 0.5:
-                return (
+                base = (
                     "CRYPTIC 3D SIMILARITY: Sequence similarity is below the FAO/WHO threshold (<35% over 80 AA), "
                     "yet 3D superposition (TM-score >= 0.5) confirms a shared fold. "
                     "Inspect surface-exposed (RSA >= 20%) motifs and highlighted regions."
                 )
-            if fao_pos and tm_max >= 0.5:
-                return (
+            elif fao_pos and tm_max >= 0.5:
+                base = (
                     "CONSERVED FAMILY ACROSS LAYERS: Both proteins meet FAO/WHO (>=35% over 80 AA) and share the same "
                     "3D fold (TM-score >= 0.5). Evaluate substitutions directly within surface-exposed regions."
                 )
+            else:
+                base = None
+        else:
+            base = None
 
-        if seq_ident < 30.0 and tm_max >= 0.5:
-            return (
-                "TWILIGHT-ZONE / REMOTE STRUCTURAL HOMOLOGY: Low global sequence identity (<30%), "
-                "yet 3D superposition (TM-score >= 0.5) confirms a conserved fold."
-            )
-        if seq_ident >= 30.0 and tm_max >= 0.5:
-            return (
-                "CONSERVED HOMOLOGS: High sequence and 3D structural similarity (TM-score >= 0.5). "
-                "Inspect local loop deviations and surface-exposed substitutions along the profile."
-            )
-        if tm_max < 0.5 and plm_eba is not None and plm_eba >= 2.0:
-            return (
-                "LOCAL pLM MOTIF WITHOUT GLOBAL 3D FOLD MATCH: Global 3D fold differs (or the protein is disordered), "
-                "yet ESM-2 detects locally similar segments (mean EBA Z >= 2.0)."
-            )
-        return "Low global similarity across layers; inspect individual local regions and motifs."
+        if base is None:
+            if seq_ident < 30.0 and tm_max >= 0.5:
+                base = (
+                    "TWILIGHT-ZONE / REMOTE STRUCTURAL HOMOLOGY: Low global sequence identity (<30%), "
+                    "yet 3D superposition (TM-score >= 0.5) confirms a conserved fold."
+                )
+            elif seq_ident >= 30.0 and tm_max >= 0.5:
+                base = (
+                    "CONSERVED HOMOLOGS: High sequence and 3D structural similarity (TM-score >= 0.5). "
+                    "Inspect local loop deviations and surface-exposed substitutions along the profile."
+                )
+            elif tm_max < 0.5 and plm_eba is not None and plm_eba >= 2.0:
+                fam_lbl = _PLM_FAMILY_LABELS.get(self.plm_res.get("model_family", "esm2"), "pLM")
+                base = (
+                    f"LOCAL pLM MOTIF WITHOUT GLOBAL 3D FOLD MATCH: Global 3D fold differs (or the protein is disordered), "
+                    f"yet {fam_lbl} detects locally similar segments (mean EBA Z >= 2.0)."
+                )
+            else:
+                base = "Low global similarity across layers; inspect individual local regions and motifs."
+
+        notes: list[str] = []
+        if self.enzyme_res is not None:
+            ec = self.enzyme_res["ec"]
+            lvl = ec.get("max_match_level")
+            if lvl is not None:
+                notes.append(f"Enzyme EC: {ec['match_label']}.")
+            act = self.enzyme_res.get("active_site_stats")
+            if act and act["aligned_res"] > 0 and np.isfinite(act["rmsd_A"]):
+                notes.append(
+                    f"Active-site geometry: {act['conserved_aa']}/{act['aligned_res']} conserved residues (RMSD {act['rmsd_A']:.2f} Å)."
+                )
+            creep = self.enzyme_res.get("creep")
+            if creep is not None:
+                notes.append(f"CREEP reaction-enzyme cosine: {creep['cosine_similarity']:.3f}.")
+
+        return " ".join([base, *notes])
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable summary dictionary of all scalar metrics."""
@@ -284,8 +381,9 @@ class ComparisonResult:
                 "within_5A_pct": _safe_float(rs["region_within_5A_pct"], 2),
             }
         if self.plm_res is not None:
-            out["plm"] = {
+            plm_out: dict[str, Any] = {
                 "model_name": self.plm_res["model_name"],
+                "model_family": self.plm_res.get("model_family", "esm2"),
                 "global_cosine": _safe_float(self.plm_res["global_cosine"], 4),
                 "local_aln_len": self.plm_res["plm_aln_len"],
                 "local_mean_eba": _safe_float(self.plm_res["plm_mean_eba"], 3),
@@ -305,6 +403,58 @@ class ComparisonResult:
                     }
                     for m in self.plm_res["motifs_records"]
                 ],
+            }
+            zs = self.plm_res.get("zero_shot")
+            if zs is not None:
+                top_disr = []
+                if not zs["disruptive_df"].empty:
+                    for rec in zs["disruptive_df"].to_dict(orient="records"):
+                        clean_rec = {
+                            k: (None if isinstance(v, (float, np.floating)) and not np.isfinite(v) else v)
+                            for k, v in rec.items()
+                        }
+                        top_disr.append(clean_rec)
+                plm_out["zero_shot"] = {
+                    "mode": zs["mode"],
+                    "n_substituted": zs["n_substituted"],
+                    "mean_dllr_substituted": _safe_float(zs["mean_dllr_substituted"], 3),
+                    "n_disruptive_2": zs["n_disruptive_2"],
+                    "n_disruptive_4": zs["n_disruptive_4"],
+                    "frac_disruptive_2_pct": _safe_float(zs["frac_disruptive_2_pct"], 2),
+                    "region_mean_dllr": _safe_float(zs.get("region_mean_dllr"), 3),
+                    "top_disruptive": top_disr,
+                }
+            out["plm"] = plm_out
+        if self.enzyme_res is not None:
+            enz = self.enzyme_res
+            act = enz.get("active_site_stats")
+            out["enzyme"] = {
+                "ec": enz["ec"],
+                "rhea_a": enz["rhea_a"],
+                "rhea_b": enz["rhea_b"],
+                "shared_rhea": enz["shared_rhea"],
+                "active_site_stats": (
+                    {
+                        "total_res": act["total_res"],
+                        "aligned_res": act["aligned_res"],
+                        "conserved_aa": act["conserved_aa"],
+                        "conserved_pct": _safe_float(act["conserved_pct"], 2),
+                        "rmsd_A": _safe_float(act["rmsd_A"], 3),
+                        "resnums_a": act["resnums_a"],
+                    }
+                    if act is not None
+                    else None
+                ),
+                "creep": (
+                    {
+                        "repo": enz["creep"]["repo"],
+                        "split": enz["creep"]["split"],
+                        "embedding_dim": enz["creep"]["embedding_dim"],
+                        "cosine_similarity": _safe_float(enz["creep"]["cosine_similarity"], 4),
+                    }
+                    if enz.get("creep") is not None
+                    else None
+                ),
             }
         return out
 
@@ -337,6 +487,11 @@ class ComparisonResult:
             p_mot = odir / "candidate_motifs.csv"
             self.motifs_df().to_csv(p_mot, index=False, encoding="utf-8-sig")
             written["candidate_motifs"] = p_mot
+
+            if self.plm_res.get("zero_shot") is not None:
+                p_disr = odir / "disruptive_substitutions.csv"
+                self.disruptive_substitutions_df().to_csv(p_disr, index=False, encoding="utf-8-sig")
+                written["disruptive_substitutions"] = p_disr
 
         if save_json:
             p_json = odir / "summary.json"
@@ -383,15 +538,19 @@ def compare_proteins(
     trim_signal: bool = True,
     run_plm: bool = True,
     plm_model: str = DEFAULT_PLM_MODEL,
+    zs_mode: ZeroShotMode = "wt-marginal",
     motif_window: int = 10,
     highlight_regions_a: str | set[int] | list[int] | None = None,
     regions_label: str = "Highlighted Regions",
     include_allergenicity: bool = False,
+    include_enzyme: bool = False,
+    run_creep: bool = False,
+    creep_split: str = "easy_split",
     compute_annotations_a: bool = True,
     compute_annotations_b: bool = True,
     cache_dir: str | Path = "structures_cache",
 ) -> ComparisonResult:
-    """Compare two proteins across sequence, 3D structure (TM-align + DSSP + RSA), and optional pLM (ESM-2)."""
+    """Compare two proteins across sequence, 3D structure (TM-align + DSSP + RSA), optional pLM, and enzyme layers."""
     region_set = parse_residue_ranges(highlight_regions_a)
     prot_a = load_protein(
         protein_a_id,
@@ -412,10 +571,14 @@ def compare_proteins(
         prot_b,
         run_plm=run_plm,
         plm_model=plm_model,
+        zs_mode=zs_mode,
         motif_window=motif_window,
         highlight_regions_a=region_set,
         regions_label=regions_label,
         include_allergenicity=include_allergenicity,
+        include_enzyme=include_enzyme,
+        run_creep=run_creep,
+        creep_split=creep_split,
     )
 
 
@@ -425,13 +588,18 @@ def compare_loaded_proteins(
     *,
     run_plm: bool = True,
     plm_model: str = DEFAULT_PLM_MODEL,
+    zs_mode: ZeroShotMode = "wt-marginal",
     motif_window: int = 10,
     highlight_regions_a: str | set[int] | list[int] | None = None,
     regions_label: str = "Highlighted Regions",
     include_allergenicity: bool = False,
+    include_enzyme: bool = False,
+    run_creep: bool = False,
+    creep_split: str = "easy_split",
 ) -> ComparisonResult:
     """Run comparison layers on already-loaded protein dictionaries."""
     region_set = parse_residue_ranges(highlight_regions_a)
+    effective_enzyme = include_enzyme or run_creep
     seq_res = compute_sequence_layer(
         prot_a["seq"],
         prot_b["seq"],
@@ -449,8 +617,21 @@ def compare_loaded_proteins(
             motif_window=motif_window,
             highlight_regions_a=region_set or None,
             regions_label=regions_label,
+            seq_res=seq_res,
+            zs_mode=zs_mode,
         )
         if run_plm
+        else None
+    )
+    enzyme_res = (
+        compute_enzyme_layer(
+            prot_a,
+            prot_b,
+            struct_res,
+            run_creep=run_creep,
+            creep_split=creep_split,
+        )
+        if effective_enzyme
         else None
     )
     return ComparisonResult(
@@ -459,9 +640,12 @@ def compare_loaded_proteins(
         seq_res=seq_res,
         struct_res=struct_res,
         plm_res=plm_res,
+        enzyme_res=enzyme_res,
         highlight_regions_a=region_set,
         regions_label=regions_label,
         include_allergenicity=include_allergenicity,
+        include_enzyme=effective_enzyme,
+        zs_mode=zs_mode,
         motif_window=motif_window,
     )
 
@@ -474,15 +658,20 @@ def batch_compare(
     trim_signal: bool = True,
     run_plm: bool = True,
     plm_model: str = DEFAULT_PLM_MODEL,
+    zs_mode: ZeroShotMode = "wt-marginal",
     motif_window: int = 10,
     highlight_regions_a: str | set[int] | list[int] | None = None,
     regions_label: str = "Highlighted Regions",
     include_allergenicity: bool = False,
+    include_enzyme: bool = False,
+    run_creep: bool = False,
+    creep_split: str = "easy_split",
     cache_dir: str | Path = "structures_cache",
     save_reports_dir: str | Path | None = None,
 ) -> tuple[pd.DataFrame, list[ComparisonResult]]:
     """Screen a reference Protein A against a list of target protein identifiers (1 vs. N)."""
     region_set = parse_residue_ranges(highlight_regions_a)
+    effective_enzyme = include_enzyme or run_creep
     compute_full_b = save_reports_dir is not None
     prot_a = load_protein(
         protein_a_id,
@@ -511,10 +700,14 @@ def batch_compare(
             pb,
             run_plm=run_plm,
             plm_model=plm_model,
+            zs_mode=zs_mode,
             motif_window=motif_window,
             highlight_regions_a=region_set,
             regions_label=regions_label,
             include_allergenicity=include_allergenicity,
+            include_enzyme=effective_enzyme,
+            run_creep=run_creep,
+            creep_split=creep_split,
         )
         results.append(res)
 
@@ -533,6 +726,18 @@ def batch_compare(
             row["pLM Global Cos"] = round(res.plm_res["global_cosine"], 3)
             row["pLM Mean EBA Z"] = round(res.plm_res["plm_mean_eba"], 2)
             row["pLM EBA (norm.)"] = round(res.plm_res["plm_aln"]["norm_score"], 3)
+            zs = res.plm_res.get("zero_shot")
+            if zs is not None:
+                m_dllr = zs["mean_dllr_substituted"]
+                row["Mean ΔLLR"] = round(m_dllr, 2) if np.isfinite(m_dllr) else np.nan
+                row["Disruptive (≤-2, %)"] = round(zs["frac_disruptive_2_pct"], 1)
+        if res.enzyme_res is not None:
+            ec = res.enzyme_res["ec"]
+            lvl = ec.get("max_match_level")
+            row["EC Match"] = f"L{lvl}/4" if lvl is not None else "N/A"
+            row["Shared Rhea"] = len(res.enzyme_res["shared_rhea"])
+            if res.enzyme_res.get("creep") is not None:
+                row["CREEP Cos"] = round(res.enzyme_res["creep"]["cosine_similarity"], 3)
         if res.struct_res.get("region_stats"):
             r_rmsd = res.struct_res["region_stats"]["region_rmsd_A"]
             row[f"{regions_label} RMSD (Å)"] = round(r_rmsd, 2) if not np.isnan(r_rmsd) else np.nan
