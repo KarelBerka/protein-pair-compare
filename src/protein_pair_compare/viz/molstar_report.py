@@ -6,6 +6,7 @@ import json
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from protein_pair_compare.references import format_references_html, get_references_for_result
 from protein_pair_compare.structures import build_combined_superposed_pdb
 from protein_pair_compare.viz.pdbekb import build_pdbekb_payload, build_pdbekb_widget_html
 
@@ -193,6 +194,8 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
 
     title_str = _esc_html(f"Protein Pair Report: {result.prot_a['id']} vs {result.prot_b['id']}")
     interp_str = _esc_html(result.interpretation())
+    active_refs = get_references_for_result(result)
+    refs_html = format_references_html(active_refs)
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -321,6 +324,49 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
     margin-right: 5px;
     vertical-align: -1px;
   }}
+  .ppc-refs-card {{
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+    overflow: hidden;
+  }}
+  .ppc-refs-card summary {{
+    background: #f8fafc;
+    padding: 10px 14px;
+    font-size: 12.8px;
+    font-weight: 700;
+    color: #0b5d78;
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }}
+  .ppc-refs-card summary::-webkit-details-marker {{ display: none; }}
+  .ppc-refs-card summary::after {{ content: "▾"; font-size: 13px; color: #64748b; }}
+  .ppc-refs-card[open] summary {{ border-bottom: 1px solid #e2e8f0; }}
+  .ppc-refs-card[open] summary::after {{ content: "▴"; }}
+  .ppc-refs-body {{
+    padding: 12px 16px 14px;
+    font-size: 11.8px;
+    line-height: 1.5;
+    color: #334155;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 12px 22px;
+  }}
+  .ppc-ref-group h4 {{
+    margin: 0 0 5px;
+    font-size: 12px;
+    color: #0b5d78;
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 3px;
+  }}
+  .ppc-ref-group ul {{ margin: 0; padding-left: 16px; }}
+  .ppc-ref-group li {{ margin-bottom: 4px; }}
+  .ppc-ref-group a {{ color: #0369a1; text-decoration: none; }}
+  .ppc-ref-group a:hover {{ text-decoration: underline; }}
 </style>
 </head>
 <body>
@@ -360,6 +406,13 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
   <div>
     {seq_fragment}
   </div>
+
+  <details class="ppc-refs-card">
+    <summary>Methods &amp; References ({len(active_refs)} citations used in this report)</summary>
+    <div class="ppc-refs-body">
+      {refs_html}
+    </div>
+  </details>
 </div>
 
 <script>

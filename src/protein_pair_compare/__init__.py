@@ -30,6 +30,13 @@ from protein_pair_compare.plm import (
     local_plm_alignment,
     resolve_plm_model,
 )
+from protein_pair_compare.references import (
+    METHOD_REFERENCES,
+    format_references_html,
+    format_references_markdown,
+    get_all_references,
+    get_references_for_result,
+)
 from protein_pair_compare.sequence import (
     build_blosum_matrix,
     compute_sequence_layer,
@@ -64,6 +71,7 @@ __all__ = [
     "CREEP_HF_REPO",
     "CREEP_VALID_SPLITS",
     "DEFAULT_PLM_MODEL",
+    "METHOD_REFERENCES",
     "PLM_MODEL_ALIASES",
     "ComparisonResult",
     "assign_secondary_structure_dssp",
@@ -93,6 +101,10 @@ __all__ = [
     "extract_per_residue_embeddings_with_logits",
     "fao_who_80aa_check",
     "find_top_motifs",
+    "format_references_html",
+    "format_references_markdown",
+    "get_all_references",
+    "get_references_for_result",
     "is_plm_available",
     "load_protein",
     "local_plm_alignment",

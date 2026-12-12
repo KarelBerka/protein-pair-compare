@@ -96,6 +96,13 @@ def test_unified_molstar_report_with_enzyme_active_sites_and_creep(helix_pair_pd
     assert "Color by ΔLLR" in report_html
     assert "CREEP cos:" in report_html
     assert "EC match: L4/4" in report_html
+    assert "Methods &amp; References" in report_html
+    assert "10.48550/arXiv.2406.15669" in report_html
+    assert "10.1093/nar/gkab1016" in report_html
+    assert "10.1101/2021.07.09.450648" in report_html
+    ref_keys = {r["key"] for r in res.references()}
+    assert {"tm_align_2005", "esmc_2024", "eba_2024", "meier_zeroshot_2021", "care_creep_2024", "rhea_2022"} <= ref_keys
+    assert not res.references_df().empty
     _validate_html_scripts_with_node(report_html, tmp_path, "molstar_enzyme_report")
 
 

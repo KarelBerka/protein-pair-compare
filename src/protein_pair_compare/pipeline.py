@@ -13,6 +13,7 @@ import pandas as pd
 
 from protein_pair_compare.enzyme import compute_enzyme_layer
 from protein_pair_compare.plm import DEFAULT_PLM_MODEL, ZeroShotMode, compute_plm_layer
+from protein_pair_compare.references import get_references_for_result
 from protein_pair_compare.sequence import compute_sequence_layer
 from protein_pair_compare.structure_align import compute_structure_layer
 from protein_pair_compare.structures import load_protein, parse_residue_ranges
@@ -225,6 +226,24 @@ class ComparisonResult:
         if self.plm_res is None or self.plm_res.get("zero_shot") is None:
             return pd.DataFrame()
         return self.plm_res["zero_shot"]["disruptive_df"]
+
+    def references(self) -> list[dict[str, str]]:
+        """Return bibliographic references for the exact methods, models, and databases used in this comparison."""
+        return get_references_for_result(self)
+
+    def references_df(self) -> pd.DataFrame:
+        """Return method references used in this comparison as a tidy DataFrame."""
+        return pd.DataFrame(
+            [
+                {
+                    "Category": r["category"],
+                    "Method": r["method"],
+                    "Citation": f"{r['authors']} ({r['year']}). {r['title']}. {r['venue']}.",
+                    "DOI / URL": r["doi"] or r["url"],
+                }
+                for r in self.references()
+            ]
+        )
 
     def per_residue_df(self) -> pd.DataFrame:
         """Return a per-residue profile DataFrame along reference Protein A."""
@@ -456,6 +475,7 @@ class ComparisonResult:
                     else None
                 ),
             }
+        out["references"] = self.references()
         return out
 
     def save_outputs(

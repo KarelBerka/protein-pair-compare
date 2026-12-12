@@ -240,6 +240,39 @@ export const I18N = {
         "Nízká globální podobnost napříč vrstvami; zaměřte se případně na jednotlivé lokální motivy v tabulce níže.",
     },
 
+    refsHeading: "Reference metod a databází (12 citací)",
+    refsHtml: `
+      <div class="refs-grid">
+        <div>
+          <h4>1. Sekvenční zarovnání &amp; FAO/WHO</h4>
+          <ul>
+            <li><strong>Needleman–Wunsch:</strong> Needleman, S. B. &amp; Wunsch, C. D. (1970). <em>J. Mol. Biol.</em>, 48(3), 443–453. <a href="https://doi.org/10.1016/0022-2836(70)90057-4" target="_blank" rel="noopener noreferrer">doi:10.1016/0022-2836(70)90057-4</a></li>
+            <li><strong>Smith–Waterman:</strong> Smith, T. F. &amp; Waterman, M. S. (1981). <em>J. Mol. Biol.</em>, 147(1), 195–197. <a href="https://doi.org/10.1016/0022-2836(81)90087-5" target="_blank" rel="noopener noreferrer">doi:10.1016/0022-2836(81)90087-5</a></li>
+            <li><strong>BLOSUM62:</strong> Henikoff, S. &amp; Henikoff, J. G. (1992). <em>PNAS</em>, 89(22), 10915–10919. <a href="https://doi.org/10.1073/pnas.89.22.10915" target="_blank" rel="noopener noreferrer">doi:10.1073/pnas.89.22.10915</a></li>
+            <li><strong>FAO/WHO &amp; Codex (80-AA ≥35 %):</strong> FAO/WHO (2001) &amp; Codex Alimentarius Commission (2003), <code>CAC/GL 45-2003</code>.</li>
+          </ul>
+        </div>
+        <div>
+          <h4>2. 3D struktura &amp; jazykové modely (pLM)</h4>
+          <ul>
+            <li><strong>TM-align &amp; TM-score:</strong> Zhang, Y. &amp; Skolnick, J. (2005). <em>Nucleic Acids Res.</em>, 33(7), 2302–2309. <a href="https://doi.org/10.1093/nar/gki524" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/gki524</a></li>
+            <li><strong>Práh TM-score ≥ 0,5:</strong> Xu, J. &amp; Zhang, Y. (2010). <em>Bioinformatics</em>, 26(7), 889–895. <a href="https://doi.org/10.1093/bioinformatics/btq066" target="_blank" rel="noopener noreferrer">doi:10.1093/bioinformatics/btq066</a></li>
+            <li><strong>ESM-2:</strong> Lin, Z. et al. (2023). <em>Science</em>, 379(6637), 1123–1130. <a href="https://doi.org/10.1126/science.ade2574" target="_blank" rel="noopener noreferrer">doi:10.1126/science.ade2574</a></li>
+            <li><strong>EBA Z-skóre:</strong> Pantolini, L. et al. (2024). <em>Bioinformatics</em>, 40(1), btad786. <a href="https://doi.org/10.1093/bioinformatics/btad786" target="_blank" rel="noopener noreferrer">doi:10.1093/bioinformatics/btad786</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>3. Databáze &amp; vizualizace</h4>
+          <ul>
+            <li><strong>AlphaFold DB:</strong> Varadi, M. et al. (2024). <em>Nucleic Acids Res.</em>, 52(D1), D368–D375. <a href="https://doi.org/10.1093/nar/gkad1011" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/gkad1011</a></li>
+            <li><strong>UniProtKB:</strong> The UniProt Consortium (2025). <em>Nucleic Acids Res.</em>, 53(D1), D609–D617. <a href="https://doi.org/10.1093/nar/gkae1010" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/gkae1010</a></li>
+            <li><strong>RCSB PDB:</strong> Berman, H. M. et al. (2000). <em>Nucleic Acids Res.</em>, 28(1), 235–242. <a href="https://doi.org/10.1093/nar/28.1.235" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/28.1.235</a></li>
+            <li><strong>3Dmol.js:</strong> Rego, N. &amp; Koes, D. (2015). <em>Bioinformatics</em>, 31(8), 1322–1324. <a href="https://doi.org/10.1093/bioinformatics/btu829" target="_blank" rel="noopener noreferrer">doi:10.1093/bioinformatics/btu829</a></li>
+          </ul>
+        </div>
+      </div>
+    `,
+
     footerHtml:
       'Projekt <strong>protein-pair-compare</strong> • Výpočty probíhají lokálně ve vašem prohlížeči (data z UniProt, AlphaFold DB, RCSB PDB a Hugging Face ONNX). Pro velké modely (<code>esm2_t33_650M</code>) a dávkový screening využijte <a href="https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb" target="_blank" rel="noopener noreferrer">Google Colab notebook</a>.',
   },
@@ -454,6 +487,39 @@ export const I18N = {
       lowText:
         "Low global similarity across layers; inspect individual local motifs in the table below if relevant.",
     },
+
+    refsHeading: "Method & Database References (12 citations)",
+    refsHtml: `
+      <div class="refs-grid">
+        <div>
+          <h4>1. Sequence Alignment &amp; FAO/WHO</h4>
+          <ul>
+            <li><strong>Needleman–Wunsch:</strong> Needleman, S. B. &amp; Wunsch, C. D. (1970). <em>J. Mol. Biol.</em>, 48(3), 443–453. <a href="https://doi.org/10.1016/0022-2836(70)90057-4" target="_blank" rel="noopener noreferrer">doi:10.1016/0022-2836(70)90057-4</a></li>
+            <li><strong>Smith–Waterman:</strong> Smith, T. F. &amp; Waterman, M. S. (1981). <em>J. Mol. Biol.</em>, 147(1), 195–197. <a href="https://doi.org/10.1016/0022-2836(81)90087-5" target="_blank" rel="noopener noreferrer">doi:10.1016/0022-2836(81)90087-5</a></li>
+            <li><strong>BLOSUM62:</strong> Henikoff, S. &amp; Henikoff, J. G. (1992). <em>PNAS</em>, 89(22), 10915–10919. <a href="https://doi.org/10.1073/pnas.89.22.10915" target="_blank" rel="noopener noreferrer">doi:10.1073/pnas.89.22.10915</a></li>
+            <li><strong>FAO/WHO &amp; Codex (80-AA ≥35%):</strong> FAO/WHO (2001) &amp; Codex Alimentarius Commission (2003), <code>CAC/GL 45-2003</code>.</li>
+          </ul>
+        </div>
+        <div>
+          <h4>2. 3D Structure &amp; Protein Language Models</h4>
+          <ul>
+            <li><strong>TM-align &amp; TM-score:</strong> Zhang, Y. &amp; Skolnick, J. (2005). <em>Nucleic Acids Res.</em>, 33(7), 2302–2309. <a href="https://doi.org/10.1093/nar/gki524" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/gki524</a></li>
+            <li><strong>TM-score ≥ 0.5 threshold:</strong> Xu, J. &amp; Zhang, Y. (2010). <em>Bioinformatics</em>, 26(7), 889–895. <a href="https://doi.org/10.1093/bioinformatics/btq066" target="_blank" rel="noopener noreferrer">doi:10.1093/bioinformatics/btq066</a></li>
+            <li><strong>ESM-2:</strong> Lin, Z. et al. (2023). <em>Science</em>, 379(6637), 1123–1130. <a href="https://doi.org/10.1126/science.ade2574" target="_blank" rel="noopener noreferrer">doi:10.1126/science.ade2574</a></li>
+            <li><strong>EBA Z-score:</strong> Pantolini, L. et al. (2024). <em>Bioinformatics</em>, 40(1), btad786. <a href="https://doi.org/10.1093/bioinformatics/btad786" target="_blank" rel="noopener noreferrer">doi:10.1093/bioinformatics/btad786</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>3. Databases &amp; Visualization</h4>
+          <ul>
+            <li><strong>AlphaFold DB:</strong> Varadi, M. et al. (2024). <em>Nucleic Acids Res.</em>, 52(D1), D368–D375. <a href="https://doi.org/10.1093/nar/gkad1011" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/gkad1011</a></li>
+            <li><strong>UniProtKB:</strong> The UniProt Consortium (2025). <em>Nucleic Acids Res.</em>, 53(D1), D609–D617. <a href="https://doi.org/10.1093/nar/gkae1010" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/gkae1010</a></li>
+            <li><strong>RCSB PDB:</strong> Berman, H. M. et al. (2000). <em>Nucleic Acids Res.</em>, 28(1), 235–242. <a href="https://doi.org/10.1093/nar/28.1.235" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/28.1.235</a></li>
+            <li><strong>3Dmol.js:</strong> Rego, N. &amp; Koes, D. (2015). <em>Bioinformatics</em>, 31(8), 1322–1324. <a href="https://doi.org/10.1093/bioinformatics/btu829" target="_blank" rel="noopener noreferrer">doi:10.1093/bioinformatics/btu829</a></li>
+          </ul>
+        </div>
+      </div>
+    `,
 
     footerHtml:
       'Project <strong>protein-pair-compare</strong> • All computations run locally in your browser (fetching from UniProt, AlphaFold DB, RCSB PDB, and Hugging Face ONNX). For larger models (<code>esm2_t33_650M</code>) and batch screening, use the <a href="https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb" target="_blank" rel="noopener noreferrer">Google Colab notebook</a>.',

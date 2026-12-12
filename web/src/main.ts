@@ -441,6 +441,8 @@ function applyLanguage(nextLang: Lang): void {
   el("sec-profile-hint").textContent = tr.secProfileHint;
   downloadProfileBtn.textContent = tr.downloadProfileBtn;
 
+  el("refs-heading").textContent = tr.refsHeading;
+  el("refs-body").innerHTML = tr.refsHtml;
   el("footer-text").innerHTML = tr.footerHtml;
 
   // If the current A/B names still match a preset in the previous language, update them smoothly

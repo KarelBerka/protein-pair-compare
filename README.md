@@ -158,13 +158,38 @@ pytest -v -m "not network"
 ```
 
 ## Method References
-- **Zhang, Y. & Skolnick, J. (2005):** TM-align: a protein structure alignment algorithm based on the TM-score. *Nucleic Acids Research*, 33(7), 2302–2309.
-- **Lin, Z. et al. (2023):** Evolutionary-scale prediction of atomic-level protein structure with a language model (ESM-2). *Science*, 379(6637), 1123–1130.
-- **Meier, J. et al. (2021):** Language models enable zero-shot prediction of the effects of mutations on protein function. *NeurIPS*, 34, 29287–29303.
-- **EvolutionaryScale (2024):** ESM Cambrian (ESM-C): Revealing the mysteries of proteins with unsupervised learning.
-- **Heinzinger, M. et al. (2024):** Bilingual language model for protein sequence and structure (ProstT5). *NAR Genomics and Bioinformatics*, 6(4), lqae150.
-- **Yang, J., Yue, J., & Arnold, F. H. (2024):** CARE: A benchmark suite for the classification and retrieval of enzymes (CREEP). *NeurIPS 2024* (Datasets & Benchmarks).
-- **Pantolini, L. et al. (2024):** Embedding-based alignment: combining protein language models with dynamic programming alignment to detect structural similarities in the twilight-zone (EBA). *Bioinformatics*, 40(1), btad786.
-- **Kabsch, W. & Sander, C. (1983):** Dictionary of protein secondary structure (DSSP). *Biopolymers*, 22(12), 2577–2637.
-- **Tien, M. Z. et al. (2013):** Maximum allowed solvent accessibilities of residues in proteins. *PLoS ONE*, 8(11), e80635.
-- **FAO/WHO (2001) & Codex Alimentarius (2003):** Evaluation of allergenicity of genetically modified foods (opt-in `--allergen` mode).
+
+### 1. Sequence Alignment & Allergenicity Screening
+- **Needleman–Wunsch global alignment:** Needleman, S. B. & Wunsch, C. D. (1970). A general method applicable to the search for similarities in the amino acid sequence of two proteins. *Journal of Molecular Biology*, 48(3), 443–453. DOI: [10.1016/0022-2836(70)90057-4](https://doi.org/10.1016/0022-2836(70)90057-4)
+- **Smith–Waterman local alignment:** Smith, T. F. & Waterman, M. S. (1981). Identification of common molecular subsequences. *Journal of Molecular Biology*, 147(1), 195–197. DOI: [10.1016/0022-2836(81)90087-5](https://doi.org/10.1016/0022-2836(81)90087-5)
+- **BLOSUM62 substitution matrix:** Henikoff, S. & Henikoff, J. G. (1992). Amino acid substitution matrices from protein blocks. *PNAS*, 89(22), 10915–10919. DOI: [10.1073/pnas.89.22.10915](https://doi.org/10.1073/pnas.89.22.10915)
+- **FAO/WHO & Codex allergenicity rules (`--allergen`):** FAO/WHO (2001) & Codex Alimentarius Commission (2003). *Guideline for the Conduct of Food Safety Assessment of Foods Derived from Recombinant-DNA Plants (CAC/GL 45-2003)*. Joint FAO/WHO Food Standards Programme, Rome.
+
+### 2. 3D Structure, Surface & Databases
+- **TM-align & TM-score:** Zhang, Y. & Skolnick, J. (2005). TM-align: a protein structure alignment algorithm based on the TM-score. *Nucleic Acids Research*, 33(7), 2302–2309. DOI: [10.1093/nar/gki524](https://doi.org/10.1093/nar/gki524)
+- **TM-score ≥ 0.5 fold threshold:** Xu, J. & Zhang, Y. (2010). How significant is a protein structure similarity with TM-score = 0.5? *Bioinformatics*, 26(7), 889–895. DOI: [10.1093/bioinformatics/btq066](https://doi.org/10.1093/bioinformatics/btq066)
+- **DSSP secondary structure:** Kabsch, W. & Sander, C. (1983). Dictionary of protein secondary structure: pattern recognition of hydrogen-bonded and geometrical features. *Biopolymers*, 22(12), 2577–2637. DOI: [10.1002/bip.360221211](https://doi.org/10.1002/bip.360221211)
+- **Shrake–Rupley SASA:** Shrake, A. & Rupley, J. A. (1973). Environment and exposure to solvent of protein atoms. Lysozyme and insulin. *Journal of Molecular Biology*, 79(2), 351–371. DOI: [10.1016/0022-2836(73)90011-9](https://doi.org/10.1016/0022-2836(73)90011-9)
+- **MaxASA for RSA (%):** Tien, M. Z., Meyer, A. G., Sydykova, D. K., Spielman, S. J., & Wilke, C. O. (2013). Maximum allowed solvent accessibilities of residues in proteins. *PLOS ONE*, 8(11), e80635. DOI: [10.1371/journal.pone.0080635](https://doi.org/10.1371/journal.pone.0080635)
+- **Biopython:** Cock, P. J. A. et al. (2009). Biopython: freely available Python tools for computational molecular biology and bioinformatics. *Bioinformatics*, 25(11), 1422–1423. DOI: [10.1093/bioinformatics/btp163](https://doi.org/10.1093/bioinformatics/btp163)
+- **AlphaFold DB:** Varadi, M. et al. (2024). AlphaFold Protein Structure Database in 2024: providing structure coverage for over 214 million protein sequences. *Nucleic Acids Research*, 52(D1), D368–D375. DOI: [10.1093/nar/gkad1011](https://doi.org/10.1093/nar/gkad1011)
+- **RCSB PDB:** Berman, H. M. et al. (2000). The Protein Data Bank. *Nucleic Acids Research*, 28(1), 235–242. DOI: [10.1093/nar/28.1.235](https://doi.org/10.1093/nar/28.1.235)
+- **UniProtKB:** The UniProt Consortium (2025). UniProt: the Universal Protein Knowledgebase in 2025. *Nucleic Acids Research*, 53(D1), D609–D617. DOI: [10.1093/nar/gkae1010](https://doi.org/10.1093/nar/gkae1010)
+
+### 3. Protein Language Models & Zero-Shot Scoring
+- **ESM-2:** Lin, Z. et al. (2023). Evolutionary-scale prediction of atomic-level protein structure with a language model. *Science*, 379(6637), 1123–1130. DOI: [10.1126/science.ade2574](https://doi.org/10.1126/science.ade2574)
+- **ESM-C (ESM Cambrian):** EvolutionaryScale (2024). *ESM Cambrian: Revealing the mysteries of proteins with unsupervised learning*. [evolutionaryscale.ai/blog/esm-cambrian](https://evolutionaryscale.ai/blog/esm-cambrian)
+- **ProstT5:** Heinzinger, M., Weissenow, K., Gomez Sanchez, J., Henkel, A., Mirdita, M., Steinegger, M., & Rost, B. (2024). Bilingual language model for protein sequence and structure. *NAR Genomics and Bioinformatics*, 6(4), lqae150. DOI: [10.1093/nargab/lqae150](https://doi.org/10.1093/nargab/lqae150)
+- **EBA (Embedding-Based Alignment Z-score):** Pantolini, L., Studer, G., Pereira, J., Durairaj, J., Tauriello, G., & Schwede, T. (2024). Embedding-based alignment: combining protein language models with dynamic programming alignment to detect structural similarities in the twilight-zone. *Bioinformatics*, 40(1), btad786. DOI: [10.1093/bioinformatics/btad786](https://doi.org/10.1093/bioinformatics/btad786)
+- **Zero-shot $\Delta\text{LLR}$ mutation effect scoring:** Meier, J., Rao, R., Verkuil, R., Liu, J., Sercu, T., & Rives, A. (2021). Language models enable zero-shot prediction of the effects of mutations on protein function. *NeurIPS 2021*, 34, 29287–29303. DOI: [10.1101/2021.07.09.450648](https://doi.org/10.1101/2021.07.09.450648)
+
+### 4. Enzyme & Catalytic Function (`--enzyme` / `--enzyme-creep`)
+- **Rhea reaction database:** Bansal, P. et al. (2022). Rhea, the reaction knowledgebase in 2022. *Nucleic Acids Research*, 50(D1), D693–D700. DOI: [10.1093/nar/gkab1016](https://doi.org/10.1093/nar/gkab1016)
+- **CARE & CREEP (Arnold lab):** Yang, J., Mora, A., Liu, S., Wittmann, B. J., Anandkumar, A., Arnold, F. H., & Yue, Y. (2024). CARE: a Benchmark Suite for the Classification and Retrieval of Enzymes. *NeurIPS 2024* (Datasets & Benchmarks Track). DOI: [10.48550/arXiv.2406.15669](https://doi.org/10.48550/arXiv.2406.15669)
+- **ProtT5-XL (CREEP encoder backbone):** Elnaggar, A. et al. (2022). ProtTrans: Toward Understanding the Language of Life Through Self-Supervised Learning. *IEEE TPAMI*, 44(10), 7112–7127. DOI: [10.1109/TPAMI.2021.3095381](https://doi.org/10.1109/TPAMI.2021.3095381)
+
+### 5. Interactive Visualization
+- **PDBe Mol\* & Mol\* Viewer:** Sehnal, D. et al. (2021). Mol\* Viewer: modern web app for 3D visualization and analysis of large biomolecular structures. *Nucleic Acids Research*, 49(W1), W431–W437. DOI: [10.1093/nar/gkab314](https://doi.org/10.1093/nar/gkab314)
+- **PDBe-KB:** Varadi, M. et al. (2022). PDBe-KB: collaboratively defining the biological context of structural data. *Nucleic Acids Research*, 50(D1), D534–D542. DOI: [10.1093/nar/gkab988](https://doi.org/10.1093/nar/gkab988)
+- **Nightingale / ProtVista:** Salazar, G. A. et al. (2023). Nightingale: web components for protein feature visualization. *Bioinformatics Advances*, 3(1), vbad064. DOI: [10.1093/bioadv/vbad064](https://doi.org/10.1093/bioadv/vbad064)
+- **3Dmol.js (`py3Dmol` & web app):** Rego, N. & Koes, D. (2015). 3Dmol.js: molecular visualization with WebGL. *Bioinformatics*, 31(8), 1322–1324. DOI: [10.1093/bioinformatics/btu829](https://doi.org/10.1093/bioinformatics/btu829)

@@ -182,7 +182,7 @@ def extract_creep_embedding(seq: str, split: str = "easy_split", max_aa: int = 5
 
 
 def compute_creep_similarity(seq_a: str, seq_b: str, split: str = "easy_split") -> dict[str, Any]:
-    """Compute CREEP contrastive reaction-enzyme cosine similarity (Yang, Yue & Arnold, NeurIPS 2024 CARE)."""
+    """Compute CREEP contrastive reaction-enzyme cosine similarity (Yang et al., NeurIPS 2024 CARE)."""
     emb_a = extract_creep_embedding(seq_a, split=split)
     emb_b = extract_creep_embedding(seq_b, split=split)
     cosine = float(np.dot(emb_a, emb_b))
