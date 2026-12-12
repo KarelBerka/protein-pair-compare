@@ -198,4 +198,4 @@ pytest -v -m "not network"
 
 ## Acknowledgments
 
-We gratefully acknowledge **Google** for support through **Google Antigravity / Gemini** (AI-assisted software engineering, testing, and visualization development) and **Google Colab** (cloud GPU notebook infrastructure), as well as **Google DeepMind** and **EMBL-EBI** for the AlphaFold Protein Structure Database.
+We gratefully acknowledge **Google** for granting **research access to Google AI Ultra** (including **Google Antigravity** and **Gemini**) supporting AI-assisted software engineering, testing, and visualization development, as well as **Google Colab** (cloud GPU notebook infrastructure) and **Google DeepMind / EMBL-EBI** for the AlphaFold Protein Structure Database.

@@ -274,7 +274,7 @@ export const I18N = {
     `,
 
     footerHtml:
-      'Projekt <strong>protein-pair-compare</strong> • Výpočty probíhají lokálně ve vašem prohlížeči (data z UniProt, AlphaFold DB, RCSB PDB a Hugging Face ONNX). Pro velké modely (<code>esm2_t33_650M</code>) a dávkový screening využijte <a href="https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb" target="_blank" rel="noopener noreferrer">Google Colab notebook</a>.<br />Poděkování společnosti <strong>Google</strong> (Google Antigravity / Gemini, Google Colab) a <strong>Google DeepMind / EMBL-EBI</strong> (AlphaFold DB).',
+      'Projekt <strong>protein-pair-compare</strong> • Výpočty probíhají lokálně ve vašem prohlížeči (data z UniProt, AlphaFold DB, RCSB PDB a Hugging Face ONNX). Pro velké modely (<code>esm2_t33_650M</code>) a dávkový screening využijte <a href="https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb" target="_blank" rel="noopener noreferrer">Google Colab notebook</a>.<br />Poděkování společnosti <strong>Google</strong> za udělení <strong>výzkumného přístupu ke Google AI Ultra</strong> (Google Antigravity / Gemini) a za <strong>Google Colab</strong>, a také <strong>Google DeepMind / EMBL-EBI</strong> (AlphaFold DB).',
   },
 
   en: {
@@ -522,6 +522,6 @@ export const I18N = {
     `,
 
     footerHtml:
-      'Project <strong>protein-pair-compare</strong> • All computations run locally in your browser (fetching from UniProt, AlphaFold DB, RCSB PDB, and Hugging Face ONNX). For larger models (<code>esm2_t33_650M</code>) and batch screening, use the <a href="https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb" target="_blank" rel="noopener noreferrer">Google Colab notebook</a>.<br />Acknowledgments: We gratefully acknowledge <strong>Google</strong> (Google Antigravity / Gemini, Google Colab) and <strong>Google DeepMind / EMBL-EBI</strong> (AlphaFold DB).',
+      'Project <strong>protein-pair-compare</strong> • All computations run locally in your browser (fetching from UniProt, AlphaFold DB, RCSB PDB, and Hugging Face ONNX). For larger models (<code>esm2_t33_650M</code>) and batch screening, use the <a href="https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb" target="_blank" rel="noopener noreferrer">Google Colab notebook</a>.<br />Acknowledgments: We gratefully acknowledge <strong>Google</strong> for granting <strong>research access to Google AI Ultra</strong> (Google Antigravity / Gemini) and <strong>Google Colab</strong>, as well as <strong>Google DeepMind / EMBL-EBI</strong> (AlphaFold DB).',
   },
 } as const;
