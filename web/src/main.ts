@@ -22,7 +22,7 @@ import {
   formatSuperposedPdbPair,
   type SummaryRow,
 } from "./ui/export";
-import { I18N, detectInitialLang, saveLang, type Lang } from "./ui/i18n";
+import { I18N, detectInitialLang, saveLang, type ExplanationKey, type Lang } from "./ui/i18n";
 import { renderSimilarityMatrices, type MatricesController } from "./ui/matrices";
 import { LOCALIZED_PRESETS, getPresetsForLang } from "./ui/presets";
 import { renderProfile1d, type Profile1dController } from "./ui/profile1d";
@@ -34,6 +34,13 @@ interface UploadedStruct {
   sizeKb: number;
   text: string;
 }
+
+type StatusState =
+  | { kind: "none" }
+  | { kind: "done_no_plm" }
+  | { kind: "done_plm_err" }
+  | { kind: "done_all"; backend: string }
+  | { kind: "aborted" };
 
 const el = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -95,12 +102,15 @@ const matricesCanvas = el<HTMLCanvasElement>("matrices-canvas");
 const matricesTooltip = el<HTMLDivElement>("matrices-tooltip");
 const profileCanvas = el<HTMLCanvasElement>("profile-canvas");
 const profileTooltip = el<HTMLDivElement>("profile-tooltip");
+const metricBubble = el<HTMLDivElement>("metric-bubble");
 
 let currentLang: Lang = detectInitialLang();
 let uploadedA: UploadedStruct | null = null;
 let uploadedB: UploadedStruct | null = null;
 let activePresetId: string | null = LOCALIZED_PRESETS[0].id;
 let activeRunId = 0;
+let lastStatusState: StatusState = { kind: "none" };
+let activeTipTarget: HTMLElement | null = null;
 
 let plmWorker: Worker | null = null;
 let viewerCtrl: Viewer3DController | null = null;
@@ -144,6 +154,86 @@ function escapeHtml(s: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 }
+
+function tipHtml(key: ExplanationKey, innerHtml: string): string {
+  return `<span class="has-tip" data-tip-key="${key}" tabindex="0">${innerHtml}<span class="tip-icon" aria-hidden="true">i</span></span>`;
+}
+
+function positionBubble(target: HTMLElement): void {
+  const key = target.dataset.tipKey as ExplanationKey | undefined;
+  if (!key) return;
+  const entry = t().explanations[key];
+  if (!entry) return;
+
+  metricBubble.innerHTML = `
+    <div class="metric-bubble-title">${escapeHtml(entry.title)}</div>
+    <div class="metric-bubble-body">${escapeHtml(entry.body)}</div>
+  `;
+  metricBubble.hidden = false;
+
+  const targetRect = target.getBoundingClientRect();
+  const bubbleRect = metricBubble.getBoundingClientRect();
+  const margin = 10;
+
+  let top = targetRect.top - bubbleRect.height - margin;
+  if (top < 10) {
+    top = targetRect.bottom + margin;
+  }
+  if (top + bubbleRect.height > window.innerHeight - 10) {
+    top = Math.max(10, window.innerHeight - bubbleRect.height - 10);
+  }
+
+  let left = targetRect.left + targetRect.width / 2 - bubbleRect.width / 2;
+  left = Math.max(12, Math.min(window.innerWidth - bubbleRect.width - 12, left));
+
+  metricBubble.style.top = `${Math.round(top)}px`;
+  metricBubble.style.left = `${Math.round(left)}px`;
+}
+
+function hideBubble(): void {
+  activeTipTarget = null;
+  metricBubble.hidden = true;
+}
+
+document.addEventListener("mouseover", (ev) => {
+  const target = (ev.target as HTMLElement | null)?.closest<HTMLElement>("[data-tip-key]") ?? null;
+  if (target) {
+    activeTipTarget = target;
+    positionBubble(target);
+  }
+});
+
+document.addEventListener("mouseout", (ev) => {
+  if (!activeTipTarget) return;
+  const related = (ev.relatedTarget as HTMLElement | null)?.closest<HTMLElement>("[data-tip-key]") ?? null;
+  if (related !== activeTipTarget) {
+    hideBubble();
+  }
+});
+
+document.addEventListener("focusin", (ev) => {
+  const target = (ev.target as HTMLElement | null)?.closest<HTMLElement>("[data-tip-key]") ?? null;
+  if (target) {
+    activeTipTarget = target;
+    positionBubble(target);
+  }
+});
+
+document.addEventListener("focusout", (ev) => {
+  if (!activeTipTarget) return;
+  const related = (ev.relatedTarget as HTMLElement | null)?.closest<HTMLElement>("[data-tip-key]") ?? null;
+  if (!related) hideBubble();
+});
+
+window.addEventListener(
+  "scroll",
+  () => {
+    if (activeTipTarget && !metricBubble.hidden) {
+      positionBubble(activeTipTarget);
+    }
+  },
+  { passive: true },
+);
 
 function setStatus(message: string, percent?: number): void {
   statusBox.hidden = false;
@@ -299,19 +389,19 @@ function renderSummaryAndKpis(
     `
     <div class="kpi-card">
       <div class="kpi-label">${escapeHtml(tr.kpiSeqLabel)}</div>
-      <div class="kpi-val" style="color: var(--seq-color)">${seqRes.globalIdentityMinlenPct.toFixed(1)}${pctSuffix}</div>
+      <div class="kpi-val" style="color: var(--seq-color)">${tipHtml("globalSeqId", `${seqRes.globalIdentityMinlenPct.toFixed(1)}${pctSuffix}`)}</div>
       <div class="kpi-sub">${escapeHtml(seqSub)}</div>
     </div>`,
     `
     <div class="kpi-card">
       <div class="kpi-label">${escapeHtml(tr.kpiTmLabel)}</div>
-      <div class="kpi-val" style="color: var(--struct-color)">${structRes.tmMax.toFixed(3)}</div>
+      <div class="kpi-val" style="color: var(--struct-color)">${tipHtml("tmScore", structRes.tmMax.toFixed(3))}</div>
       <div class="kpi-sub">${escapeHtml(tr.kpiTmSub(structRes.rmsdA, structRes.alignedLen))}</div>
     </div>`,
     `
     <div class="kpi-card">
       <div class="kpi-label">${escapeHtml(tr.kpiPlmLabel)}</div>
-      <div class="kpi-val" style="color: var(--plm-color)">${plmRes ? plmRes.plmMeanEba.toFixed(2) : "…"}</div>
+      <div class="kpi-val" style="color: var(--plm-color)">${tipHtml("plmLocalEba", plmRes ? plmRes.plmMeanEba.toFixed(2) : "…")}</div>
       <div class="kpi-sub">${escapeHtml(plmRes ? tr.kpiPlmCorr(plmRes.corrEbaStruct) : tr.kpiPlmWaiting)}</div>
     </div>`,
   ];
@@ -331,7 +421,7 @@ function renderSummaryAndKpis(
     kpiCards.push(`
     <div class="kpi-card">
       <div class="kpi-label">${escapeHtml(tr.kpiEpiLabel)}</div>
-      <div class="kpi-val" style="color: var(--epi-color)">${epiVal}</div>
+      <div class="kpi-val" style="color: var(--epi-color)">${tipHtml("epitopeRmsd", epiVal)}</div>
       <div class="kpi-sub">${escapeHtml(epiSub)}</div>
     </div>`);
   }
@@ -346,7 +436,7 @@ function renderSummaryAndKpis(
     kpiCards.push(`
     <div class="kpi-card">
       <div class="kpi-label">${escapeHtml(tr.kpiEcLabel)}</div>
-      <div class="kpi-val" style="color: var(--enz-color)">${escapeHtml(ecVal)}</div>
+      <div class="kpi-val" style="color: var(--enz-color)">${tipHtml("enzymeEc", escapeHtml(ecVal))}</div>
       <div class="kpi-sub">${escapeHtml(ecSub)}</div>
     </div>`);
 
@@ -356,7 +446,7 @@ function renderSummaryAndKpis(
     kpiCards.push(`
     <div class="kpi-card">
       <div class="kpi-label">${escapeHtml(tr.kpiActLabel)}</div>
-      <div class="kpi-val" style="color: var(--enz-color)">${escapeHtml(actVal)}</div>
+      <div class="kpi-val" style="color: var(--enz-color)">${tipHtml("enzymeActiveSite", escapeHtml(actVal))}</div>
       <div class="kpi-sub">${escapeHtml(actSub)}</div>
     </div>`);
   }
@@ -371,7 +461,7 @@ function renderSummaryAndKpis(
       <tr>
         <td><b>${escapeHtml(r.layer)}</b></td>
         <td>${escapeHtml(r.metric)}</td>
-        <td><code>${escapeHtml(r.value)}</code></td>
+        <td>${tipHtml(r.tipKey, `<code>${escapeHtml(r.value)}</code>`)}</td>
         <td>${escapeHtml(r.interpretation)}</td>
       </tr>
     `,
@@ -473,11 +563,11 @@ function renderMotifsTable(plmRes: PlmLayerResult | null, statusMsg?: string): v
       <td><code>${escapeHtml(m.seqA)}</code></td>
       <td>${escapeHtml(m.spanB)}</td>
       <td><code>${escapeHtml(m.seqB)}</code></td>
-      <td><b>${m.meanEbaZ.toFixed(2)}</b></td>
-      <td>${m.meanCos.toFixed(3)}</td>
-      <td>${m.seqIdentityPct.toFixed(1)}${pctSuffix}</td>
-      <td>${m.meanDistA.toFixed(2)} Å</td>
-      <td>${escapeHtml(m.epitopeOverlap)}</td>
+      <td>${tipHtml("motifEbaZ", `<b>${m.meanEbaZ.toFixed(2)}</b>`)}</td>
+      <td>${tipHtml("motifCos", m.meanCos.toFixed(3))}</td>
+      <td>${tipHtml("motifSeqId", `${m.seqIdentityPct.toFixed(1)}${pctSuffix}`)}</td>
+      <td>${tipHtml("motifDist3d", `${m.meanDistA.toFixed(2)} Å`)}</td>
+      <td>${tipHtml("motifEpiOverlap", escapeHtml(m.epitopeOverlap))}</td>
     `;
     trEl.addEventListener("click", () => {
       motifsTbody.querySelectorAll("tr").forEach((row) => row.classList.remove("active-row"));
@@ -510,6 +600,7 @@ function applyLanguage(nextLang: Lang): void {
   document.documentElement.lang = nextLang;
   const tr = t();
   document.title = tr.docTitle;
+  hideBubble();
 
   langCsBtn.classList.toggle("active", nextLang === "cs");
   langCsBtn.setAttribute("aria-pressed", String(nextLang === "cs"));
@@ -579,6 +670,11 @@ function applyLanguage(nextLang: Lang): void {
   el("refs-body").innerHTML = tr.refsHtml;
   el("footer-text").innerHTML = tr.footerHtml;
 
+  if (lastStatusState.kind === "done_no_plm") setStatus(tr.statusDoneNoPlm, 100);
+  else if (lastStatusState.kind === "done_plm_err") setStatus(tr.statusDonePlmErr, 100);
+  else if (lastStatusState.kind === "done_all") setStatus(tr.statusDoneAll(lastStatusState.backend), 100);
+  else if (lastStatusState.kind === "aborted") setStatus(tr.statusAborted, 0);
+
   // If the current A/B names still match a preset in the previous language, update them smoothly
   if (activePresetId) {
     const preset = LOCALIZED_PRESETS.find((p) => p.id === activePresetId);
@@ -636,6 +732,8 @@ function getWorker(): Worker {
 async function runComparison(): Promise<void> {
   const runId = ++activeRunId;
   clearError();
+  hideBubble();
+  lastStatusState = { kind: "none" };
   runBtn.disabled = true;
 
   try {
@@ -722,6 +820,7 @@ async function runComparison(): Promise<void> {
     );
 
     if (modelName === "off") {
+      lastStatusState = { kind: "done_no_plm" };
       setStatus(t().statusDoneNoPlm, 100);
       runBtn.disabled = false;
       return;
@@ -745,6 +844,7 @@ async function runComparison(): Promise<void> {
 
         if (msg.type === "error") {
           if (lastState) lastState.plmErrorMsg = msg.error;
+          lastStatusState = { kind: "done_plm_err" };
           renderMotifsTable(null, t().motifsErrMsg(msg.error));
           showError(t().statusPlmErr(msg.error));
           setStatus(t().statusDonePlmErr, 100);
@@ -793,6 +893,7 @@ async function runComparison(): Promise<void> {
         matricesCtrl?.setPlm(plmRes);
         profileCtrl?.setPlm(plmRes);
 
+        lastStatusState = { kind: "done_all", backend: msg.backend };
         setStatus(t().statusDoneAll(msg.backend), 100);
         resolve();
       };
@@ -809,6 +910,7 @@ async function runComparison(): Promise<void> {
     });
   } catch (err) {
     if (runId === activeRunId) {
+      lastStatusState = { kind: "aborted" };
       showError(err instanceof Error ? err.message : String(err));
       setStatus(t().statusAborted, 0);
     }
@@ -880,9 +982,9 @@ downloadMatricesBtn.addEventListener("click", () => downloadCanvasPng(matricesCa
 downloadProfileBtn.addEventListener("click", () => downloadCanvasPng(profileCanvas, t().profilePngName));
 
 // Initialize default language (ensure preset default input names match initial detected lang)
-if (currentLang === "en") {
-  protANameInput.value = LOCALIZED_PRESETS[0].en.proteinAName;
-  protBNameInput.value = LOCALIZED_PRESETS[0].en.proteinBName;
+if (currentLang === "cs") {
+  protANameInput.value = LOCALIZED_PRESETS[0].cs.proteinAName;
+  protBNameInput.value = LOCALIZED_PRESETS[0].cs.proteinBName;
 }
 syncModeFieldVisibility();
 applyLanguage(currentLang);

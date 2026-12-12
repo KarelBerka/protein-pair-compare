@@ -17,7 +17,7 @@ export function renderProfile1d(
   structRes: StructureLayerResult,
   initialPlmRes: PlmLayerResult | null,
   initialEpitopeSetA: Set<number>,
-  initialLang: Lang = "cs",
+  initialLang: Lang = "en",
   initialActiveSiteSetA: Set<number> = new Set(),
 ): Profile1dController {
   let plmRes = initialPlmRes;

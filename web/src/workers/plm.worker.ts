@@ -191,7 +191,7 @@ async function embedSequence(
 }
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
-  const { id, modelName, seqA, seqB, lang = "cs" } = event.data;
+  const { id, modelName, seqA, seqB, lang = "en" } = event.data;
   const isEn = lang === "en";
   try {
     const entry = await getOrLoadModel(id, modelName, lang);

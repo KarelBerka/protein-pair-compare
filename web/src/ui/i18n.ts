@@ -16,9 +16,26 @@ export function detectInitialLang(): Lang {
   } catch {
     // ignore
   }
-  const navLang = typeof navigator !== "undefined" ? navigator.language.toLowerCase() : "en";
-  return navLang.startsWith("cs") || navLang.startsWith("sk") ? "cs" : "en";
+  return "en";
 }
+
+export type ExplanationKey =
+  | "globalSeqId"
+  | "localSeqId"
+  | "faoWho80"
+  | "tmScore"
+  | "rmsd3d"
+  | "plmGlobalCos"
+  | "plmLocalEba"
+  | "corrEbaStruct"
+  | "epitopeRmsd"
+  | "enzymeEc"
+  | "enzymeActiveSite"
+  | "motifEbaZ"
+  | "motifCos"
+  | "motifSeqId"
+  | "motifDist3d"
+  | "motifEpiOverlap";
 
 export function saveLang(lang: Lang): void {
   try {
@@ -328,6 +345,73 @@ export const I18N = {
 
     footerHtml:
       'Projekt <strong>protein-pair-compare</strong> • Výpočty probíhají lokálně ve vašem prohlížeči (data z UniProt, AlphaFold DB, RCSB PDB a Hugging Face ONNX). Pro velké modely (<code>esm2_t33_650M</code>) a dávkový screening využijte <a href="https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb" target="_blank" rel="noopener noreferrer">Google Colab notebook</a>.<br />Poděkování společnosti <strong>Google</strong> za udělení <strong>výzkumného přístupu ke Google AI Ultra</strong> (Google Antigravity / Gemini) a za <strong>Google Colab</strong>, a také <strong>Google DeepMind / EMBL-EBI</strong> (AlphaFold DB).',
+
+    explanations: {
+      globalSeqId: {
+        title: "Globální sekvenční identita",
+        body: "Podíl shodných aminokyselin z globálního zarovnání Needleman–Wunsch (BLOSUM62, open=-10, extend=-0.5) vztažený k délce kratšího proteinu.",
+      },
+      localSeqId: {
+        title: "Lokální sekvenční identita (SW)",
+        body: "Identita v nejlépe skórujícím souvislém úseku podle Smith–Watermanova algoritmu (BLOSUM62). Odhalí konzervovanou doménu i u jinak odlišných proteinů.",
+      },
+      faoWho80: {
+        title: "Pravidlo FAO/WHO (80-AA okno) a k-mery",
+        body: "Regulační test zkřížené reaktivity alergenů (FAO/WHO 2001, Codex 2003): shoda >= 35 % v libovolném klouzavém 80-AA okně (včetně mezer ve jmenovateli) a přesné shody 6–8 AA peptidů.",
+      },
+      tmScore: {
+        title: "3D strukturní TM-score",
+        body: "Délkově nezávislá míra shody 3D záhybu (Zhang & Skolnick 2005), normalizovaná vůči A i B. < 0.17 = náhodná shoda, >= 0.50 = stejný globální 3D záhyb, 1.00 = totožná struktura.",
+      },
+      rmsd3d: {
+        title: "3D RMSD a zarovnaná délka",
+        body: "Střední kvadratická odchylka Cα atomů (Å) přes TM-align zarovnané páry reziduí. Menší RMSD při vysoké zarovnané délce znamená těsnější prostorové překrytí páteře.",
+      },
+      plmGlobalCos: {
+        title: "Globální pLM kosinová podobnost",
+        body: "Kosinová podobnost průměrovaných per-residue vektorů z ESM-2. Veřejné Xenova ONNX exporty vrací 33-dim MLM log-odds profil (má vysoký globální základ; lokální shodu vyostří až EBA Z-skóre).",
+      },
+      plmLocalEba: {
+        title: "Lokální pLM zarovnání (EBA Z-skóre)",
+        body: "Smith–Watermanovo zarovnání nad maticí EBA Z-skóre (Pantolini et al. 2024), které normalizuje řádkové i sloupcové pozadí a odhaluje motivy v tzv. twilight zóně (Z >= 2.0 silný signál).",
+      },
+      corrEbaStruct: {
+        title: "Korelace pLM EBA vs. 3D blízkost",
+        body: "Pearsonův korelační koeficient r mezi strukturní blízkostí 1/(1+(d/5)²) a EBA Z-skóre na TM-align párech. Měří, nakolik čistě sekvenční ESM-2 vystihl reálnou 3D geometrii.",
+      },
+      epitopeRmsd: {
+        title: "3D RMSD epitopů Protein A",
+        body: "Prostorová odchylka Cα atomů (Å) a podíl reziduí do 3 Å specificky v oblasti vyznačených IgE epitopů. Klíčové pro odlišení klinické zkřížené reaktivity od tolerance.",
+      },
+      enzymeEc: {
+        title: "Enzymová klasifikace EC a reakce Rhea",
+        body: "Porovnání hierarchie EC čísel (úrovně L0–L4: třída až konkrétní substrát) a sdílených biochemických reakcí Rhea z UniProtu mezi Proteinem A a B.",
+      },
+      enzymeActiveSite: {
+        title: "3D geometrie aktivního místa",
+        body: "Cα RMSD (Å) a procento konzervovaných aminokyselin v UniProtem anotovaných katalytických / aktivních místech po 3D superpozici TM-align.",
+      },
+      motifEbaZ: {
+        title: "Průměrné EBA Z-skóre motivu",
+        body: "Průměrná hodnota EBA Z-skóre podél diagonálního okna kandidátního motivu. Vyšší hodnota znamená výraznější kontextovou podobnost v prostoru jazykového modelu ESM-2.",
+      },
+      motifCos: {
+        title: "Průměrná kosinová podobnost",
+        body: "Průměrná kosinová podobnost vektorů ESM-2 na spárovaných pozicích uvnitř tohoto okna motivu.",
+      },
+      motifSeqId: {
+        title: "Sekvenční identita v motivu",
+        body: "Procento přesně shodných aminokyselin mezi úsekem A a úsekem B v tomto okně motivu.",
+      },
+      motifDist3d: {
+        title: "Průměrná 3D vzdálenost v motivu",
+        body: "Průměrná vzdálenost Cα atomů (Å) mezi odpovídajícími pozicemi motivu po 3D superpozici TM-align. Hodnoty pod 3 Å značí těsný prostorový překryv.",
+      },
+      motifEpiOverlap: {
+        title: "Překryv motivu s epitopy A",
+        body: "Počet reziduí v úseku Protein A, která spadají do zadaných epitopových oblastí.",
+      },
+    } satisfies Record<ExplanationKey, { title: string; body: string }>,
   },
 
   en: {
@@ -629,5 +713,72 @@ export const I18N = {
 
     footerHtml:
       'Project <strong>protein-pair-compare</strong> • All computations run locally in your browser (fetching from UniProt, AlphaFold DB, RCSB PDB, and Hugging Face ONNX). For larger models (<code>esm2_t33_650M</code>) and batch screening, use the <a href="https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb" target="_blank" rel="noopener noreferrer">Google Colab notebook</a>.<br />Acknowledgments: We gratefully acknowledge <strong>Google</strong> for granting <strong>research access to Google AI Ultra</strong> (Google Antigravity / Gemini) and <strong>Google Colab</strong>, as well as <strong>Google DeepMind / EMBL-EBI</strong> (AlphaFold DB).',
+
+    explanations: {
+      globalSeqId: {
+        title: "Global Sequence Identity",
+        body: "Fraction of identical residues from global Needleman–Wunsch alignment (BLOSUM62, gap open=-10, extend=-0.5), normalized by the shorter sequence length.",
+      },
+      localSeqId: {
+        title: "Local Sequence Identity (SW)",
+        body: "Identity within the highest-scoring contiguous segment found by Smith–Waterman local alignment (BLOSUM62). Highlights conserved domains even in divergent proteins.",
+      },
+      faoWho80: {
+        title: "FAO/WHO 80-AA Rule & Exact k-mers",
+        body: "Allergenicity screening criterion (FAO/WHO 2001, Codex Alimentarius 2003): >= 35% identity across any sliding 80-AA window (gap-inclusive denominator) plus exact 6–8 AA peptide matches.",
+      },
+      tmScore: {
+        title: "3D Structural TM-score",
+        body: "Length-independent fold similarity (Zhang & Skolnick 2005), normalized to A and B. < 0.17 indicates random similarity, >= 0.50 indicates the same global 3D fold, and 1.00 is identical.",
+      },
+      rmsd3d: {
+        title: "3D Cα RMSD & Aligned Length",
+        body: "Root-mean-square deviation (Å) of Cα atoms across TM-aligned residue pairs. Lower RMSD over a large aligned core indicates tighter backbone superposition.",
+      },
+      plmGlobalCos: {
+        title: "Global pLM Cosine Similarity",
+        body: "Cosine similarity of mean-pooled per-residue ESM-2 vectors. Public Xenova ONNX exports output a 33-dim contextual MLM log-odds profile (high baseline cosine; EBA Z-score isolates local signals).",
+      },
+      plmLocalEba: {
+        title: "Local pLM Alignment (EBA Z-score)",
+        body: "Smith–Waterman alignment over the Embedding-Based Alignment Z-score matrix (Pantolini et al. 2024), normalizing row and column background to reveal twilight-zone motifs (Z >= 2.0 strong).",
+      },
+      corrEbaStruct: {
+        title: "pLM EBA vs. 3D Proximity Correlation",
+        body: "Pearson correlation r between 3D spatial proximity 1/(1+(d/5)²) and pLM EBA Z-score at TM-aligned residue pairs, measuring how well sequence-only ESM-2 reflects 3D geometry.",
+      },
+      epitopeRmsd: {
+        title: "Protein A Epitope 3D RMSD",
+        body: "3D Cα RMSD (Å) and fraction of residues within 3 Å specifically across the highlighted Protein A epitope regions — crucial for distinguishing clinical cross-reactivity from tolerance.",
+      },
+      enzymeEc: {
+        title: "Enzyme EC Hierarchy & Rhea Reactions",
+        body: "Comparison of UniProt EC classification depth (Levels 0–4: enzyme class through substrate specificity) and shared catalytic Rhea reaction IDs between Protein A and Protein B.",
+      },
+      enzymeActiveSite: {
+        title: "Active-Site 3D Geometry",
+        body: "Cα RMSD (Å) and amino-acid conservation across UniProt-annotated catalytic/active-site residues after TM-align 3D superposition.",
+      },
+      motifEbaZ: {
+        title: "Motif Mean EBA Z-score",
+        body: "Average EBA Z-score along the candidate motif's diagonal window. Higher values indicate stronger contextual similarity in ESM-2 space.",
+      },
+      motifCos: {
+        title: "Mean Cosine Similarity",
+        body: "Average per-residue cosine similarity between ESM-2 vectors across the paired positions in this motif window.",
+      },
+      motifSeqId: {
+        title: "Motif Sequence Identity",
+        body: "Percentage of exact amino-acid matches between the Protein A and Protein B segments inside this motif window.",
+      },
+      motifDist3d: {
+        title: "Mean 3D Distance in Motif",
+        body: "Average Cα–Cα distance (Å) between paired motif residues after TM-align 3D superposition. Values < 3 Å indicate tight spatial overlap.",
+      },
+      motifEpiOverlap: {
+        title: "Protein A Epitope Overlap",
+        body: "Number of Protein A residues in this candidate motif window that fall within the specified epitope ranges.",
+      },
+    } satisfies Record<ExplanationKey, { title: string; body: string }>,
   },
 } as const;

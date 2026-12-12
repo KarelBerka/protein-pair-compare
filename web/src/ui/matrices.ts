@@ -111,7 +111,7 @@ export function renderSimilarityMatrices(
   structRes: StructureLayerResult,
   initialPlmRes: PlmLayerResult | null,
   epitopeSetA: Set<number>,
-  initialLang: Lang = "cs",
+  initialLang: Lang = "en",
 ): MatricesController {
   let plmRes = initialPlmRes;
   let lang: Lang = initialLang;

@@ -6,7 +6,7 @@ import type {
   SequenceLayerResult,
   StructureLayerResult,
 } from "../bio/types";
-import { I18N, type Lang } from "./i18n";
+import { I18N, type ExplanationKey, type Lang } from "./i18n";
 
 function escapeCsvCell(val: string | number): string {
   const s = String(val);
@@ -42,6 +42,7 @@ export interface SummaryRow {
   metric: string;
   value: string;
   interpretation: string;
+  tipKey: ExplanationKey;
 }
 
 export interface SummaryDisplayOptions {
@@ -53,7 +54,7 @@ export function buildSummaryRows(
   seqRes: SequenceLayerResult,
   structRes: StructureLayerResult,
   plmRes: PlmLayerResult | null,
-  lang: Lang = "cs",
+  lang: Lang = "en",
   opts: SummaryDisplayOptions = {},
 ): SummaryRow[] {
   const t = I18N[lang];
@@ -68,12 +69,14 @@ export function buildSummaryRows(
       metric: st.m1,
       value: `${seqRes.globalIdentityMinlenPct.toFixed(1)}${pctSuffix}`,
       interpretation: st.i1,
+      tipKey: "globalSeqId",
     },
     {
       layer: st.l1,
       metric: st.m2,
       value: `${seqRes.localIdentityPct.toFixed(1)}${pctSuffix} (A ${seqRes.localSpanA ? `${seqRes.localSpanA[0]}–${seqRes.localSpanA[1]}` : "—"}, B ${seqRes.localSpanB ? `${seqRes.localSpanB[0]}–${seqRes.localSpanB[1]}` : "—"})`,
       interpretation: st.i2(seqRes.localScore, seqRes.localSimilarityPct),
+      tipKey: "localSeqId",
     },
   ];
 
@@ -83,6 +86,7 @@ export function buildSummaryRows(
       metric: st.m3,
       value: `${seqRes.fao80.max80aaIdentityPct.toFixed(1)}${pctSuffix} / ${seqRes.kmers.longestExactLen} AA`,
       interpretation: st.i3(seqRes.fao80.faoWho80aaPositive, seqRes.kmers.exact6aaCount),
+      tipKey: "faoWho80",
     });
   }
 
@@ -92,12 +96,14 @@ export function buildSummaryRows(
       metric: st.m4,
       value: `${structRes.tmMax.toFixed(3)} (${structRes.tmNormA.toFixed(3)} / ${structRes.tmNormB.toFixed(3)})`,
       interpretation: st.i4(structRes.tmMax >= 0.5),
+      tipKey: "tmScore",
     },
     {
       layer: st.l2,
       metric: st.m5,
       value: `${structRes.rmsdA.toFixed(2)} Å / ${structRes.alignedLen} AA / ${structRes.structSeqIdentityPct.toFixed(1)}${pctSuffix}`,
       interpretation: st.i5,
+      tipKey: "rmsd3d",
     },
   );
 
@@ -114,18 +120,21 @@ export function buildSummaryRows(
         metric: st.m6,
         value: `${plmRes.globalCosine.toFixed(3)}`,
         interpretation: `${plmRes.modelName} (${kindLabel}, ${plmRes.backend})`,
+        tipKey: "plmGlobalCos",
       },
       {
         layer: st.l3eba,
         metric: st.m7,
         value: `${plmRes.plmAlnLen} AA / Z=${plmRes.plmMeanEba.toFixed(2)} / cos=${plmRes.plmMeanCos.toFixed(3)}`,
         interpretation: st.i7(spanA, spanB, plmRes.plmIdentPct),
+        tipKey: "plmLocalEba",
       },
       {
         layer: st.lCross,
         metric: st.m8,
         value: Number.isNaN(plmRes.corrEbaStruct) ? "N/A" : `r = ${plmRes.corrEbaStruct.toFixed(3)}`,
         interpretation: st.i8,
+        tipKey: "corrEbaStruct",
       },
     );
   }
@@ -137,6 +146,7 @@ export function buildSummaryRows(
       metric: st.m9,
       value: `${Number.isNaN(es.epitopeRmsdA) ? "N/A" : `${es.epitopeRmsdA.toFixed(2)} Å`} / ${es.epitopeWithin3APct.toFixed(1)}${pctSuffix}`,
       interpretation: st.i9(es.epitopeAlignedRes, es.epitopeTotalRes),
+      tipKey: "epitopeRmsd",
     });
   }
 
@@ -148,6 +158,7 @@ export function buildSummaryRows(
       metric: st.m10Ec,
       value: `A:${ecATxt} vs B:${ecBTxt} / ${enzymeRes.sharedRhea.length} Rhea`,
       interpretation: t.ecMatchLabel(enzymeRes.ec.maxMatchLevel, enzymeRes.ec.topClassCode),
+      tipKey: "enzymeEc",
     });
     if (enzymeRes.activeSiteStats) {
       const act = enzymeRes.activeSiteStats;
@@ -157,6 +168,7 @@ export function buildSummaryRows(
         metric: st.m11Act,
         value: `${rmsdTxt} / ${act.conservedAa}/${act.alignedRes} (${act.conservedPct.toFixed(0)}${pctSuffix})`,
         interpretation: st.i11Act(act.alignedRes, act.totalRes),
+        tipKey: "enzymeActiveSite",
       });
     }
   }
@@ -164,7 +176,7 @@ export function buildSummaryRows(
   return rows;
 }
 
-export function exportSummaryCsv(rows: SummaryRow[], lang: Lang = "cs"): void {
+export function exportSummaryCsv(rows: SummaryRow[], lang: Lang = "en"): void {
   const t = I18N[lang];
   const header = [...t.summaryCols];
   const lines = [
@@ -174,7 +186,7 @@ export function exportSummaryCsv(rows: SummaryRow[], lang: Lang = "cs"): void {
   downloadText("\uFEFF" + lines.join("\n"), t.summaryCsvName, "text/csv;charset=utf-8");
 }
 
-export function exportMotifsCsv(motifs: MotifRow[], lang: Lang = "cs"): void {
+export function exportMotifsCsv(motifs: MotifRow[], lang: Lang = "en"): void {
   const t = I18N[lang];
   const header = [...t.motifsCsvCols];
   const lines = [
@@ -203,7 +215,7 @@ export function buildInterpretation(
   seqRes: SequenceLayerResult,
   structRes: StructureLayerResult,
   plmRes: PlmLayerResult | null,
-  lang: Lang = "cs",
+  lang: Lang = "en",
   opts: SummaryDisplayOptions = {},
 ): { badge: string; tone: "cryptic" | "family" | "plm" | "low"; text: string } {
   const tr = I18N[lang];

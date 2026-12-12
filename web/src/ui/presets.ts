@@ -261,4 +261,4 @@ export function getPresetsForLang(lang: Lang): PresetPair[] {
   }));
 }
 
-export const PRESET_PAIRS: PresetPair[] = getPresetsForLang("cs");
+export const PRESET_PAIRS: PresetPair[] = getPresetsForLang("en");
