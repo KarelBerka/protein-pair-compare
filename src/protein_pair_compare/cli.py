@@ -8,10 +8,12 @@ import sys
 from pathlib import Path
 
 from protein_pair_compare import __version__
+from protein_pair_compare.conformal import VALID_CONFORMAL_METRICS
 from protein_pair_compare.enzyme import CREEP_VALID_SPLITS
 from protein_pair_compare.pipeline import batch_compare, compare_proteins
 from protein_pair_compare.plm import DEFAULT_PLM_MODEL, PLM_MODEL_ALIASES
 from protein_pair_compare.viz.plots import plot_batch_map
+from protein_pair_compare.zerop import ZEROP_AA_WEIGHT_PRIMARY
 
 
 def _add_shared_args(parser: argparse.ArgumentParser) -> None:
@@ -58,6 +60,44 @@ def _add_shared_args(parser: argparse.ArgumentParser) -> None:
         choices=CREEP_VALID_SPLITS,
         default="easy_split",
         help="CARE pretrained checkpoint split for --enzyme-creep (default: easy_split).",
+    )
+    parser.add_argument(
+        "--zerop",
+        action="store_true",
+        help="Enable 0p zero-parameter C-alpha alignment + SCOPe40 SVA/CRC calibration (Boger & Doudna, 2026; no PyTorch).",
+    )
+    parser.add_argument(
+        "--zerop-aa-weight",
+        type=float,
+        default=ZEROP_AA_WEIGHT_PRIMARY,
+        help="BLOSUM62 weight for --zerop (1.4 primary, 0.0 pure C-alpha structure-only; default: 1.4).",
+    )
+    parser.add_argument(
+        "--esm-if1",
+        action="store_true",
+        help="Enable opt-in ESM-IF1 3D backbone inverse folding (requires [inverse-folding] extra).",
+    )
+    parser.add_argument(
+        "--conformal",
+        action="store_true",
+        help="Enable Conformal Protein Retrieval calibration (Venn-Abers interval, split p-value, FNR/FDR cutoffs).",
+    )
+    parser.add_argument(
+        "--conformal-metric",
+        choices=VALID_CONFORMAL_METRICS,
+        default="tm_max",
+        help="Metric calibrated by --conformal (default: tm_max).",
+    )
+    parser.add_argument(
+        "--conformal-alpha",
+        type=float,
+        default=0.10,
+        help="Target FDR/FNR risk level alpha for --conformal and --zerop CRC (default: 0.10).",
+    )
+    parser.add_argument(
+        "--conformal-cal",
+        default=None,
+        help="Optional user calibration CSV (columns: score,label) for distribution-free --conformal guarantees.",
     )
     parser.add_argument(
         "--regions",
@@ -153,6 +193,13 @@ def main(argv: list[str] | None = None) -> int:
             include_enzyme=args.enzyme or args.enzyme_creep,
             run_creep=args.enzyme_creep,
             creep_split=args.creep_split,
+            run_zerop=args.zerop,
+            zerop_aa_weight=args.zerop_aa_weight,
+            run_esm_if1=args.esm_if1,
+            include_conformal=args.conformal,
+            conformal_metric=args.conformal_metric,
+            conformal_alpha=args.conformal_alpha,
+            conformal_calibration_path=args.conformal_cal,
             cache_dir=args.cache_dir,
         )
         written = result.save_outputs(
@@ -198,6 +245,13 @@ def main(argv: list[str] | None = None) -> int:
             include_enzyme=args.enzyme or args.enzyme_creep,
             run_creep=args.enzyme_creep,
             creep_split=args.creep_split,
+            run_zerop=args.zerop,
+            zerop_aa_weight=args.zerop_aa_weight,
+            run_esm_if1=args.esm_if1,
+            include_conformal=args.conformal,
+            conformal_metric=args.conformal_metric,
+            conformal_alpha=args.conformal_alpha,
+            conformal_calibration_path=args.conformal_cal,
             cache_dir=args.cache_dir,
             save_reports_dir=(out_dir / "reports") if args.save_reports else None,
         )

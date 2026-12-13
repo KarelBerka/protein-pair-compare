@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { AutoModel, AutoTokenizer } from "@huggingface/transformers";
+import { computeConformalLayer, vennAbersPredict } from "../src/bio/conformal";
 import { compareEcHierarchy, computeEnzymeLayer } from "../src/bio/enzyme";
 import { loadProtein } from "../src/bio/fetchProtein";
 import { computePlmLayerFromEmbeddings, computeEbaMatrix, localPlmAlignment } from "../src/bio/plm";
@@ -10,6 +11,7 @@ import {
   sanitizeForBlosum,
 } from "../src/bio/sequence";
 import { computeStructureLayer } from "../src/bio/structure";
+import { computeZeropLayer } from "../src/bio/zerop";
 import { BOS_D_5_EPITOPES } from "../src/ui/presets";
 
 async function runTests() {
@@ -137,6 +139,33 @@ async function runTests() {
   assert.ok(enzRes.activeSiteStats && enzRes.activeSiteStats.alignedRes === 3);
   assert.equal(enzRes.activeSiteStats.conservedPct, 100);
   assert.ok(enzRes.activeSiteStats.rmsdA < 1.0);
+
+  console.log("7. Testing 0p C-alpha alignment + Conformal Protein Retrieval (Doudna lab)...");
+  const tZp = performance.now();
+  const zpEnz = computeZeropLayer(pTrypsin, pChymo);
+  const dtZp = performance.now() - tZp;
+  console.log(
+    `   0p P00760 vs P00766 (${dtZp.toFixed(1)} ms): swrev3d=${zpEnz.swrev3d.toFixed(1)}, LDDT=${zpEnz.lddt.toFixed(3)}, TM=${zpEnz.tmPath.toFixed(3)}, P(Fold)=${zpEnz.sva.fold.p.toFixed(3)}, P(Sfam)=${zpEnz.sva.sfam.p.toFixed(3)}, CRC=${zpEnz.passesCrcSfam}`,
+  );
+  assert.ok(zpEnz.swrev3d > 2500, `Expected swrev3d > 2500 on Trypsin vs Chymotrypsinogen, got ${zpEnz.swrev3d}`);
+  assert.ok(zpEnz.lddt > 0.75, `Expected LDDT > 0.75, got ${zpEnz.lddt}`);
+  assert.ok(zpEnz.sva.fold.p > 0.98 && zpEnz.sva.sfam.p > 0.9);
+  assert.equal(zpEnz.passesCrcSfam, true);
+
+  const zpCryptic = computeZeropLayer(pBosD5, pSoy);
+  console.log(
+    `   0p P02754 vs C6SY43: swrev3d=${zpCryptic.swrev3d.toFixed(1)}, LDDT=${zpCryptic.lddt.toFixed(3)}, P(Fold)=${zpCryptic.sva.fold.p.toFixed(3)}`,
+  );
+  assert.ok(zpCryptic.swrev3d > 100 && zpCryptic.sva.fold.p > 0.25);
+
+  const cprEnz = computeConformalLayer(computeSequenceLayer(pTrypsin.seq, pChymo.seq), strEnz, null, "tm_max", 0.1);
+  console.log(
+    `   CPR P00760 vs P00766: P=${cprEnz.pCalibrated.toFixed(3)} [${cprEnz.p0.toFixed(3)}-${cprEnz.p1.toFixed(3)}], p=${cprEnz.pValue.toFixed(4)}, FDR=${cprEnz.passesFdr}`,
+  );
+  assert.ok(cprEnz.p0 <= cprEnz.pCalibrated && cprEnz.pCalibrated <= cprEnz.p1);
+  assert.ok(cprEnz.pCalibrated > 0.9 && cprEnz.passesFdr);
+  const vaSanity = vennAbersPredict([0.1, 0.2, 0.3, 0.7, 0.8, 0.9], [0, 0, 0, 1, 1, 1], 0.85);
+  assert.ok(vaSanity.p0 >= 0 && vaSanity.p0 <= vaSanity.p1 && vaSanity.p1 <= 1);
 
   console.log("ALL BIO-CORE TESTS PASSED!");
 }

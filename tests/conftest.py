@@ -328,3 +328,125 @@ def mock_esm_env(monkeypatch: pytest.MonkeyPatch):
     yield state
     clear_plm_caches()
     clear_creep_caches()
+
+
+@pytest.fixture()
+def mock_esm_if1_env(monkeypatch: pytest.MonkeyPatch, mock_esm_env):
+    """Inject a fast deterministic mock fair-esm + esm.inverse_folding stack for offline ESM-IF1 tests."""
+    from protein_pair_compare.inverse_folding import clear_esm_if1_caches
+    from protein_pair_compare.plm import CANONICAL_AAS
+
+    clear_esm_if1_caches()
+    aa_to_idx = {aa: idx + 4 for idx, aa in enumerate(CANONICAL_AAS)}
+
+    class FakeIfTensor:
+        def __init__(self, arr):
+            self.arr = np.asarray(arr)
+
+        def to(self, device):
+            return self
+
+        def detach(self):
+            return self
+
+        def cpu(self):
+            return self
+
+        def numpy(self):
+            return self.arr
+
+        def transpose(self, d0: int, d1: int):
+            axes = list(range(self.arr.ndim))
+            axes[d0], axes[d1] = axes[d1], axes[d0]
+            return FakeIfTensor(np.transpose(self.arr, axes))
+
+        def __getitem__(self, idx):
+            val = self.arr[idx]
+            return FakeIfTensor(val) if isinstance(val, np.ndarray) else val
+
+    class FakeAlphabet:
+        def get_idx(self, tok: str) -> int:
+            return aa_to_idx.get(tok, 24)
+
+    class FakeCoordBatchConverter:
+        def __init__(self, alphabet):
+            self.alphabet = alphabet
+
+        def __call__(self, batch, device="cpu"):
+            coords, _conf, seq = batch[0]
+            seq_len = len(seq)
+            toks = np.array([[0] + [self.alphabet.get_idx(c) for c in seq] + [2]], dtype=np.int64)
+            return (
+                FakeIfTensor(coords[None, ...]),
+                FakeIfTensor(np.ones((1, seq_len), dtype=np.float32)),
+                [seq],
+                FakeIfTensor(toks),
+                FakeIfTensor(np.zeros((1, seq_len), dtype=bool)),
+            )
+
+    class FakeEncoder:
+        def forward(self, coords, padding_mask, confidence, return_all_hiddens=False):
+            arr = coords.numpy()[0]  # (L, 3, 3)
+            seq_len = arr.shape[0]
+            ca = np.nan_to_num(arr[:, 1, :], nan=0.0)
+            # Deterministic geometry-derived 64D structural embedding (L+2, 1, 64)
+            enc = np.zeros((seq_len + 2, 1, 64), dtype=np.float32)
+            for i in range(seq_len):
+                # Local tangent + radial geometry features (rotation-insensitive norms/steps)
+                d_prev = float(np.linalg.norm(ca[i] - ca[max(0, i - 1)]))
+                d_next = float(np.linalg.norm(ca[min(seq_len - 1, i + 1)] - ca[i]))
+                d_span = float(np.linalg.norm(ca[min(seq_len - 1, i + 3)] - ca[max(0, i - 3)]))
+                freqs = np.arange(1, 65, dtype=np.float32) * 0.15
+                enc[i + 1, 0, :] = np.sin(freqs * (d_prev + 1.0)) + 0.5 * np.cos(freqs * (d_next + 0.5)) + 0.25 * np.sin(freqs * d_span)
+            return {"encoder_out": [FakeIfTensor(enc)]}
+
+    class FakeDecoder:
+        def __call__(self, prev_output_tokens, encoder_out=None):
+            toks = prev_output_tokens.numpy()  # (1, L+1)
+            seq_len = toks.shape[1] - 1
+            vocab = 32
+            # Return shape (B, V, L_out) matching fair-esm GVPTransformerDecoder
+            logits = np.full((1, vocab, seq_len + 1), -2.5, dtype=np.float32)
+            for i in range(seq_len):
+                # Favor the native residue encoded at prev_output_tokens[0, i+1] (plus close neighbors)
+                target_tok = int(toks[0, i + 1])
+                for aa_idx in range(len(CANONICAL_AAS)):
+                    tid = aa_idx + 4
+                    dist = abs(tid - target_tok)
+                    logits[0, tid, i] = 3.5 - 0.55 * min(dist, 10)
+            return FakeIfTensor(logits), {}
+
+    class FakeIf1Model:
+        def __init__(self):
+            self.encoder = FakeEncoder()
+            self.decoder = FakeDecoder()
+
+        def to(self, device):
+            return self
+
+        def eval(self):
+            return self
+
+    fake_esm = types.ModuleType("esm")
+    fake_esm.pretrained = types.SimpleNamespace(
+        esm_if1_gvp4_t16_142M_UR50=lambda: (FakeIf1Model(), FakeAlphabet())
+    )
+    fake_if_pkg = types.ModuleType("esm.inverse_folding")
+    fake_if_util = types.ModuleType("esm.inverse_folding.util")
+    fake_if_util.CoordBatchConverter = FakeCoordBatchConverter
+    fake_if_pkg.util = fake_if_util
+    fake_esm.inverse_folding = fake_if_pkg
+
+    fake_pyg = types.ModuleType("torch_geometric")
+    fake_biotite = types.ModuleType("biotite")
+    fake_biotite_struct = types.ModuleType("biotite.structure")
+    fake_biotite.structure = fake_biotite_struct
+
+    monkeypatch.setitem(sys.modules, "esm", fake_esm)
+    monkeypatch.setitem(sys.modules, "esm.inverse_folding", fake_if_pkg)
+    monkeypatch.setitem(sys.modules, "esm.inverse_folding.util", fake_if_util)
+    monkeypatch.setitem(sys.modules, "torch_geometric", fake_pyg)
+    monkeypatch.setitem(sys.modules, "biotite", fake_biotite)
+    monkeypatch.setitem(sys.modules, "biotite.structure", fake_biotite_struct)
+    yield mock_esm_env
+    clear_esm_if1_caches()

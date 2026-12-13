@@ -83,6 +83,11 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
         if payload["flags"]["hasZeroShot"] and payload["tracks"].get("zsDllr")
         else []
     )
+    if1_spans = (
+        _build_zs_molstar_spans(payload["protA"]["resnums"], payload["tracks"]["if1Dllr"])
+        if payload["flags"]["hasIf1"] and payload["tracks"].get("if1Dllr")
+        else []
+    )
 
     # Build initial Mol* selection specs (Chain A blue, Chain B translucent gray, regions crimson, Top-1 motif orange/magenta)
     mol_meta: dict[str, Any] = {
@@ -102,6 +107,7 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
             for s in payload["tracks"].get("activeSites", [])
         ],
         "zsSpans": zs_spans,
+        "if1Spans": if1_spans,
         "topMotif": (
             {
                 "resAStart": payload["tracks"]["motifs"][0]["resAStart"],
@@ -124,6 +130,19 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
         badges_html.append(f'<span class="{cls}">FAO/WHO 80-AA: {summary["fao80"]}%</span>')
     tm_cls = "ppc-badge good" if summary["tmMax"] >= 0.5 else "ppc-badge"
     badges_html.append(f'<span class="{tm_cls}">TM-score: {summary["tmMax"]} (RMSD {summary["rmsd"]} Å)</span>')
+    if payload["flags"]["hasZerop"] and summary.get("zeropFoldP") is not None:
+        zp_cls = "ppc-badge good" if (summary.get("zeropSfamP") or 0) >= 0.5 else "ppc-badge"
+        badges_html.append(
+            f'<span class="{zp_cls}">0p P(Fold): {summary["zeropFoldP"]} (Sfam: {summary["zeropSfamP"]})</span>'
+        )
+    if payload["flags"]["hasIf1"] and summary.get("if1DeltaLl") is not None:
+        if1_cls = "ppc-badge pos" if summary["if1DeltaLl"] <= -0.5 else "ppc-badge good"
+        badges_html.append(f'<span class="{if1_cls}">ESM-IF1 ΔLL: {summary["if1DeltaLl"]}</span>')
+    if payload["flags"]["hasConformal"] and summary.get("cprProb") is not None:
+        cpr_cls = "ppc-badge good" if summary.get("cprFdr") else ("ppc-badge pos" if summary.get("cprFnr") else "ppc-badge")
+        badges_html.append(
+            f'<span class="{cpr_cls}">CPR P: {summary["cprProb"]} [{summary["cprP0"]}–{summary["cprP1"]}]</span>'
+        )
     if payload["flags"]["hasPlm"]:
         fam_lbl = _esc_html(summary.get("plmFamily") or "pLM")
         eba_cls = "ppc-badge good" if (summary["ebaMean"] or 0) >= 2.0 else "ppc-badge"
@@ -158,6 +177,11 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
         if mol_meta["zsSpans"]
         else ""
     )
+    if1_btn = (
+        f'<button class="ppc-btn" id="{uid}_btn_if1">Color by ESM-IF1</button>'
+        if mol_meta["if1Spans"]
+        else ""
+    )
     surface_btn = (
         f'<button class="ppc-btn" id="{uid}_btn_surface">Surface A</button>'
         if mol_meta["hasFullAtomsA"]
@@ -189,6 +213,18 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
         '<i class="ppc-dot" style="background:#16a34a;margin-left:6px;"></i>≥+1'
         '</span>'
         if mol_meta["zsSpans"]
+        else ""
+    )
+    if1_legend = (
+        f'<span id="{uid}_if1_legend" style="display:none;margin-left:8px;">'
+        '<strong>ESM-IF1 3D ΔLLR:</strong> '
+        '<i class="ppc-dot" style="background:#b91c1c;"></i>≤−4 '
+        '<i class="ppc-dot" style="background:#ef4444;margin-left:6px;"></i>−4..−2 '
+        '<i class="ppc-dot" style="background:#fca5a5;margin-left:6px;"></i>−2..−0.5 '
+        '<i class="ppc-dot" style="background:#e2e8f0;margin-left:6px;border:1px solid #cbd5e1;"></i>neutral '
+        '<i class="ppc-dot" style="background:#16a34a;margin-left:6px;"></i>≥+1'
+        '</span>'
+        if mol_meta["if1Spans"]
         else ""
     )
 
@@ -386,6 +422,7 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
       <button class="ppc-btn" id="{uid}_btn_reset">Reset Camera</button>
       {surface_btn}
       {dllr_btn}
+      {if1_btn}
       <button class="ppc-btn" id="{uid}_btn_spin">Spin</button>
       {reg_btn}
       {active_btn}
@@ -400,6 +437,7 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
       {active_legend}
       {motif_legend}
       {dllr_legend}
+      {if1_legend}
     </div>
   </div>
 
@@ -440,14 +478,18 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
   let isReady = false;
   let surfaceOn = false;
   let dllrMode = false;
+  let if1Mode = false;
   let spinOn = false;
   let syncingFrom3D = false;
 
   function baseSelectData() {{
     const items = [];
-    if (dllrMode && META.zsSpans && META.zsSpans.length) {{
+    const activeSpans = (dllrMode && META.zsSpans && META.zsSpans.length)
+      ? META.zsSpans
+      : ((if1Mode && META.if1Spans && META.if1Spans.length) ? META.if1Spans : null);
+    if (activeSpans) {{
       items.push({{ auth_asym_id: "B", color: "#94a3b8", opacity: 0.55 }});
-      META.zsSpans.forEach(sp => {{
+      activeSpans.forEach(sp => {{
         items.push({{
           auth_asym_id: "A",
           beg_auth_seq_id: sp.start,
@@ -638,11 +680,30 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
 
   const btnDllr = document.getElementById("{uid}_btn_dllr");
   const dllrLegendEl = document.getElementById("{uid}_dllr_legend");
+  const btnIf1 = document.getElementById("{uid}_btn_if1");
+  const if1LegendEl = document.getElementById("{uid}_if1_legend");
   if (btnDllr) btnDllr.onclick = () => {{
     if (!isReady || !META.zsSpans || !META.zsSpans.length) return;
     dllrMode = !dllrMode;
+    if (dllrMode && if1Mode) {{
+      if1Mode = false;
+      if (btnIf1) btnIf1.classList.remove("active");
+      if (if1LegendEl) if1LegendEl.style.display = "none";
+    }}
     btnDllr.classList.toggle("active", dllrMode);
     if (dllrLegendEl) dllrLegendEl.style.display = dllrMode ? "" : "none";
+    applyBaseStyle();
+  }};
+  if (btnIf1) btnIf1.onclick = () => {{
+    if (!isReady || !META.if1Spans || !META.if1Spans.length) return;
+    if1Mode = !if1Mode;
+    if (if1Mode && dllrMode) {{
+      dllrMode = false;
+      if (btnDllr) btnDllr.classList.remove("active");
+      if (dllrLegendEl) dllrLegendEl.style.display = "none";
+    }}
+    btnIf1.classList.toggle("active", if1Mode);
+    if (if1LegendEl) if1LegendEl.style.display = if1Mode ? "" : "none";
     applyBaseStyle();
   }};
 

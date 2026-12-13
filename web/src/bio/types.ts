@@ -189,6 +189,55 @@ export interface PlmLayerResult {
   motifs: MotifRow[];
 }
 
+export interface ZeropSvaLevel {
+  pLow: number;
+  pHigh: number;
+  p: number;
+}
+
+export interface ZeropLayerResult {
+  aaWeight: number;
+  fwdScore: number;
+  revScore: number;
+  fwdMinusRev: number;
+  lddt: number;
+  tmPath: number;
+  rmsdPathA: number;
+  swrev3d: number;
+  alnLen: number;
+  alnIdentPct: number;
+  meanCosAln: number;
+  spanA: [number, number] | null;
+  spanB: [number, number] | null;
+  pairs: Array<[number, number]>;
+  sva: {
+    fam: ZeropSvaLevel;
+    sfam: ZeropSvaLevel;
+    fold: ZeropSvaLevel;
+  };
+  crcSfamThreshold: number;
+  passesCrcSfam: boolean;
+}
+
+export type ConformalMetric = "tm_max" | "plm_mean_eba" | "seq_identity";
+
+export interface ConformalLayerResult {
+  metric: ConformalMetric;
+  score: number;
+  calibrationSource: string;
+  nCal: number;
+  p0: number;
+  p1: number;
+  pCalibrated: number;
+  intervalWidth: number;
+  pValue: number;
+  alpha: number;
+  lambdaFnr: number;
+  lambdaFdr: number;
+  passesFnr: boolean;
+  passesFdr: boolean;
+}
+
 export interface PresetPair {
   id: string;
   shortLabel: string;

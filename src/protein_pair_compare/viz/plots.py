@@ -127,12 +127,16 @@ def plot_1d_profile(
     dpi: int = 300,
     show: bool = True,
 ) -> Figure:
-    """Plot stacked 1D similarity profiles along reference Protein A (2 panels without pLM, 3 with pLM)."""
+    """Plot stacked 1D similarity profiles along reference Protein A (dynamic tracks for Sequence, 3D, 0p, ESM-IF1, pLM, ΔLLR)."""
     prot_a = result.prot_a
     prot_b = result.prot_b
     seq_res = result.seq_res
     struct_res = result.struct_res
+    zerop_res = result.zerop_res
+    if1_res = result.if1_res
     plm_res = result.plm_res
+    has_zerop = zerop_res is not None
+    has_if1 = if1_res is not None
     has_plm = plm_res is not None
     zs = plm_res.get("zero_shot") if has_plm else None
     has_zs = zs is not None
@@ -146,8 +150,18 @@ def plot_1d_profile(
     struct_nearest_sim = 1.0 / (1.0 + (struct_res["nearest_dist_1d"][:la] / 5.0) ** 2)
     struct_aligned_sim = 1.0 / (1.0 + (struct_res["aligned_dist_1d"][:la] / 5.0) ** 2)
 
-    n_rows = 4 if has_zs else (3 if has_plm else 2)
-    fig, ax = plt.subplots(n_rows, 1, figsize=(15, 2.75 * n_rows), sharex=True)
+    panels: list[str] = ["seq", "struct"]
+    if has_zerop:
+        panels.append("zerop")
+    if has_if1:
+        panels.append("if1")
+    if has_plm:
+        panels.append("plm")
+    if has_zs:
+        panels.append("zs")
+
+    n_rows = len(panels)
+    fig, ax = plt.subplots(n_rows, 1, figsize=(15, 2.65 * n_rows), sharex=True)
 
     reg_rn_spans = (
         _contiguous_spans([int(rn) for rn in x_pos if int(rn) in result.highlight_regions_a])
@@ -165,52 +179,75 @@ def plot_1d_profile(
         for a_rn in active_rns:
             axis.axvline(a_rn, color="#f59e0b", ls=":", lw=1.2, alpha=0.8)
 
-    ax[0].plot(x_pos, blosum_row_max, color="steelblue", alpha=0.45, lw=1.2, label="Max BLOSUM62 in B")
-    ax[0].plot(x_pos, blosum_aligned, color="navy", lw=1.8, label="Aligned position (SW)")
-    if reg_rn_spans:
-        handles0, _ = ax[0].get_legend_handles_labels()
-        handles0.append(mpatches.Patch(color="gold", alpha=0.35, label=result.regions_label))
-        ax[0].legend(handles=handles0, loc="upper right", fontsize=8)
-    else:
-        ax[0].legend(loc="upper right", fontsize=8)
-    ax[0].set_ylabel("BLOSUM62")
-    ax[0].set_title(f"Similarity Profile Along Protein A ({prot_a['id']}) vs. {prot_b['id']}")
-    ax[0].grid(alpha=0.25)
-
-    ax[1].plot(x_pos, struct_nearest_sim, color="mediumseagreen", alpha=0.5, lw=1.2, label="Nearest C-alpha in B")
-    ax[1].plot(x_pos, struct_aligned_sim, color="darkgreen", lw=1.8, label="TM-align pair")
-    ax[1].set_ylabel("3D proximity\n(0 to 1)")
-    ax[1].set_ylim(0, 1.05)
-    ax[1].legend(loc="upper right", fontsize=8)
-    ax[1].grid(alpha=0.25)
-
-    if has_plm:
-        la_plm = plm_res["eba_matrix"].shape[0]
-        x_pos_plm = prot_a["resnums"][:la_plm]
-        eba_row_max = np.max(plm_res["eba_matrix"], axis=1)
-        eba_aligned = plm_res["plm_eba_aligned_1d"][:la_plm]
-        ax[2].plot(x_pos_plm, eba_row_max, color="orchid", alpha=0.55, lw=1.2, label="Max EBA Z-score in B")
-        ax[2].plot(x_pos_plm, eba_aligned, color="purple", lw=1.8, label="Local pLM alignment")
-        ax[2].axhline(2.0, color="gray", ls="--", lw=1.0, label="Reference threshold Z = 2.0")
-        ax[2].set_ylabel("pLM EBA Z")
-        ax[2].legend(loc="upper right", fontsize=8)
-        ax[2].grid(alpha=0.25)
-
-    if has_zs and zs is not None:
-        la_zs = len(zs["dllr_1d"])
-        x_zs = np.asarray(prot_a["resnums"][:la_zs])
-        y_zs = np.asarray(zs["dllr_1d"], dtype=float)
-        finite = np.isfinite(y_zs)
-        colors = [
-            "#b91c1c" if v <= -4.0 else ("#ef4444" if v <= -2.0 else ("#fca5a5" if v < 0.0 else ("#16a34a" if v >= 1.0 else "#86efac")))
-            for v in y_zs[finite]
-        ]
-        ax[3].bar(x_zs[finite], y_zs[finite], width=0.85, color=colors, edgecolor="none")
-        ax[3].axhline(0.0, color="#475569", lw=0.9)
-        ax[3].axhline(-2.0, color="#ef4444", ls="--", lw=1.0, label="Disruptive cutoff (ΔLLR = −2.0)")
-        ax[3].set_ylabel(f"Zero-Shot\nΔLLR ({zs['mode']})")
-        ax[3].legend(loc="lower right", fontsize=8)
-        ax[3].grid(alpha=0.25)
+    for axis, kind in zip(ax, panels, strict=True):
+        if kind == "seq":
+            axis.plot(x_pos, blosum_row_max, color="steelblue", alpha=0.45, lw=1.2, label="Max BLOSUM62 in B")
+            axis.plot(x_pos, blosum_aligned, color="navy", lw=1.8, label="Aligned position (SW)")
+            if reg_rn_spans:
+                handles0, _ = axis.get_legend_handles_labels()
+                handles0.append(mpatches.Patch(color="gold", alpha=0.35, label=result.regions_label))
+                axis.legend(handles=handles0, loc="upper right", fontsize=8)
+            else:
+                axis.legend(loc="upper right", fontsize=8)
+            axis.set_ylabel("BLOSUM62")
+            axis.set_title(f"Similarity Profile Along Protein A ({prot_a['id']}) vs. {prot_b['id']}")
+            axis.grid(alpha=0.25)
+        elif kind == "struct":
+            axis.plot(x_pos, struct_nearest_sim, color="mediumseagreen", alpha=0.5, lw=1.2, label="Nearest C-alpha in B")
+            axis.plot(x_pos, struct_aligned_sim, color="darkgreen", lw=1.8, label="TM-align pair")
+            axis.set_ylabel("3D proximity\n(0 to 1)")
+            axis.set_ylim(0, 1.05)
+            axis.legend(loc="upper right", fontsize=8)
+            axis.grid(alpha=0.25)
+        elif kind == "zerop" and zerop_res is not None:
+            axis.plot(x_pos, zerop_res["cos_max_1d"][:la], color="#67e8f9", alpha=0.75, lw=1.2, label="Max 0p Cα cosine in B")
+            axis.plot(x_pos, zerop_res["cos_aligned_1d"][:la], color="#0891b2", lw=1.8, label="0p Cα alignment")
+            axis.axhline(0.5, color="gray", ls="--", lw=0.9, alpha=0.7)
+            axis.set_ylabel("0p Cα\ncosine")
+            axis.set_ylim(-0.2, 1.05)
+            axis.legend(loc="upper right", fontsize=8)
+            axis.grid(alpha=0.25)
+        elif kind == "if1" and if1_res is not None:
+            la_if1 = len(if1_res["if1_dllr_1d"])
+            x_if1 = np.asarray(prot_a["resnums"][:la_if1])
+            y_if1 = np.asarray(if1_res["if1_dllr_1d"], dtype=float)
+            finite = np.isfinite(y_if1)
+            colors = [
+                "#b91c1c" if v <= -4.0 else ("#ef4444" if v <= -2.0 else ("#fca5a5" if v < 0.0 else ("#16a34a" if v >= 1.0 else "#86efac")))
+                for v in y_if1[finite]
+            ]
+            axis.bar(x_if1[finite], y_if1[finite], width=0.85, color=colors, edgecolor="none")
+            axis.axhline(0.0, color="#475569", lw=0.9)
+            axis.axhline(-2.0, color="#ef4444", ls="--", lw=1.0, label="Destabilizing cutoff (ΔLLR = −2.0)")
+            axis.set_ylabel("ESM-IF1\n3D ΔLLR")
+            axis.legend(loc="lower right", fontsize=8)
+            axis.grid(alpha=0.25)
+        elif kind == "plm" and plm_res is not None:
+            la_plm = plm_res["eba_matrix"].shape[0]
+            x_pos_plm = prot_a["resnums"][:la_plm]
+            eba_row_max = np.max(plm_res["eba_matrix"], axis=1)
+            eba_aligned = plm_res["plm_eba_aligned_1d"][:la_plm]
+            axis.plot(x_pos_plm, eba_row_max, color="orchid", alpha=0.55, lw=1.2, label="Max EBA Z-score in B")
+            axis.plot(x_pos_plm, eba_aligned, color="purple", lw=1.8, label="Local pLM alignment")
+            axis.axhline(2.0, color="gray", ls="--", lw=1.0, label="Reference threshold Z = 2.0")
+            axis.set_ylabel("pLM EBA Z")
+            axis.legend(loc="upper right", fontsize=8)
+            axis.grid(alpha=0.25)
+        elif kind == "zs" and zs is not None:
+            la_zs = len(zs["dllr_1d"])
+            x_zs = np.asarray(prot_a["resnums"][:la_zs])
+            y_zs = np.asarray(zs["dllr_1d"], dtype=float)
+            finite = np.isfinite(y_zs)
+            colors = [
+                "#b91c1c" if v <= -4.0 else ("#ef4444" if v <= -2.0 else ("#fca5a5" if v < 0.0 else ("#16a34a" if v >= 1.0 else "#86efac")))
+                for v in y_zs[finite]
+            ]
+            axis.bar(x_zs[finite], y_zs[finite], width=0.85, color=colors, edgecolor="none")
+            axis.axhline(0.0, color="#475569", lw=0.9)
+            axis.axhline(-2.0, color="#ef4444", ls="--", lw=1.0, label="Disruptive cutoff (ΔLLR = −2.0)")
+            axis.set_ylabel(f"Zero-Shot\nΔLLR ({zs['mode']})")
+            axis.legend(loc="lower right", fontsize=8)
+            axis.grid(alpha=0.25)
 
     ax[-1].set_xlabel(f"Residue position in Protein A ({prot_a['id']})")
     fig.tight_layout()

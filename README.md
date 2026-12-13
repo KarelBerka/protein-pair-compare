@@ -5,7 +5,7 @@
 [![Live Web App](https://img.shields.io/badge/Live_Web_App-GitHub_Pages-2563eb)](https://karelberka.github.io/protein-pair-compare/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Pairwise protein comparison across Sequence, 3D Structure, Multi-Backbone pLM + Zero-Shot ΔLLR (`ESM-2`, `ESM-C`, `ProstT5`), and Opt-in Enzyme / CREEP Catalytic Similarity**, with an interactive **PDBe-KB (ProtVista / Nightingale)-style** sequence & feature viewer synchronized bi-directionally with **PDBe Mol\***.
+**Pairwise protein comparison across Sequence, 3D Structure (`TM-align`), Zero-Parameter `0p` C$\alpha$ Alignment + SCOPe40 SVA/CRC, Conformal Protein Retrieval (`CPR`), Multi-Backbone pLM + Zero-Shot $\Delta\text{LLR}$ (`ESM-2`, `ESM-C`, `ProstT5`), Opt-in 3D Inverse Folding (`ESM-IF1`), and Enzyme / `CREEP` Catalytic Similarity**, with an interactive **PDBe-KB (ProtVista / Nightingale)-style** sequence & feature viewer synchronized bi-directionally with **PDBe Mol\***.
 
 Accepts any **UniProt Accession** (AlphaFold DB), **RCSB PDB ID + chain** (`1MBN:A`), or **local `.pdb`/`.cif` file**.
 
@@ -20,18 +20,23 @@ Accepts any **UniProt Accession** (AlphaFold DB), **RCSB PDB ID + chain** (`1MBN
    - Rigid 3D superposition (`tmtools`), `TM-score` (normalized to both chains), Kabsch `RMSD`, and C$\alpha$ proximity profiles.
    - Pure-NumPy Kabsch–Sander backbone H-bond secondary structure (`H`, `G`, `E`, `C`) and Shrake–Rupley Relative Solvent Accessibility (`RSA %`, Tien et al., 2013 MaxASA).
    - Generic region-of-interest RMSD & highlighting (`--regions`, alias `--epitopes`, with custom `--regions-label`).
-3. **Optional Protein Language Model & Zero-Shot Layer (`ESM-2` / `ESM-C` / `ProstT5` + EBA Z-Score + ΔLLR):**
+3. **Zero-Parameter `0p` C$\alpha$ Alignment & Conformal Statistical Calibration (`--zerop` / `--conformal`, Doudna lab — pure NumPy, no PyTorch!):**
+   - **`0p` (`--zerop`, Boger & Doudna, *bioRxiv* 2026):** training-free 55D C$\alpha$-only `ca_reflect` biophysical descriptors standardized against an analytical 3D Gaussian-polymer null, Gotoh affine-gap Smith–Waterman with reverse-query decoy subtraction, 3D rescoring (`swrev3d`, C$\alpha$ `LDDT`, `TM-path`), shipped MIT-licensed SCOPe40 **Simplified Venn–Abers (SVA)** calibrated probabilities for **Fold**, **Superfamily**, and **Family**, plus certified Stage-2 **Conformal Risk Control (`CRC`)** thresholds. Configurable `--zerop-aa-weight` (`1.4` primary or `0.0` pure C$\alpha$ geometry).
+   - **Conformal Protein Retrieval (`--conformal`, Boger et al. & Doudna, *Nature Communications* 2025):** distribution-free **Venn–Abers** probability intervals `[p0, p1]`, split conformal `p-value`, Conformal Risk Control (FNR), and Learn-Then-Test (FDR) hit thresholds on `tm_max`, `plm_mean_eba`, or `seq_identity` using built-in priors or a custom calibration CSV (`--conformal-cal`).
+   - Both `0p` C$\alpha$ and Conformal calibration also run 100% client-side in TypeScript inside the **Live Web App**!
+4. **Optional Protein Language Model, Zero-Shot & 3D Inverse Folding (`ESM-2` / `ESM-C` / `ProstT5` + `ESM-IF1`):**
    - Multi-backbone support via friendly aliases (`esm2-35m`, `esm2-150m`, `esm2-650m`, `esmc-300m`, `esmc-600m`, `prostt5`) or any HuggingFace repo ID, with automatic overlapping windowing for long proteins and in-memory caching.
    - Signal-enhanced **EBA Z-score** matrix (Pantolini et al., *Bioinformatics* 2024), vectorized anti-diagonal Smith–Waterman local alignment, and Top-5 shared motif ranking (including 3D distance and surface RSA %).
    - **Zero-shot substitution impact ($\Delta\text{LLR}$) & Shannon site entropy** for masked language models (`ESM-2`, `ESM-C`): `wt-marginal` (default, single forward pass alongside embeddings) and `masked-marginal` (batched Meier et al., 2021), exported to `disruptive_substitutions.csv`, plotted as a diverging PDBe-KB track, and mapped onto 3D via **`Color by ΔLLR`** in PDBe Mol\*.
-   - Runs cleanly **without PyTorch** via `--no-plm` / `run_plm=False`.
-4. **Opt-in Enzyme & Catalytic Similarity Layer (`--enzyme` / `--enzyme-creep`):**
+   - **Opt-in 3D Backbone Inverse Folding (`--esm-if1`, `[inverse-folding]` extra):** Meta's **ESM-IF1** GVP-Transformer (`esm_if1_gvp4_t16_142M_UR50`, Hsu et al., ICML 2022; Skopintsev et al. & Doudna, *Science* 2026) computing bidirectional 3D backbone cross-threading (`ΔLL B→A` & `A→B`), 512-dim structural encoder cosine, per-residue 3D $\Delta\text{LLR}_{\text{IF1}}$, `esm_if1_substitutions.csv`, PDBe-KB **ESM-IF1 ΔLLR** track, and **`Color by ESM-IF1`** 3D mode in PDBe Mol\*.
+   - Core + `0p` + Conformal + `--enzyme` all run cleanly **without PyTorch** via `--no-plm` / `run_plm=False`.
+5. **Opt-in Enzyme & Catalytic Similarity Layer (`--enzyme` / `--enzyme-creep`):**
    - `--enzyme` (lightweight, works even with `--no-plm`): UniProt **EC hierarchy** match depth (`L0`–`L4`), shared **Rhea** reaction IDs, automatic UniProt **Active site** 3D RMSD & catalytic residue conservation, plus clickable **Active Sites (UniProt)** tracks in PDBe-KB & Mol\*.
    - `--enzyme-creep` (implies `--enzyme`): Frances Arnold lab's pretrained **CREEP** contrastive reaction-enzyme encoder (`jsunn-y/CARE_pretrained`, Yang, Yue & Arnold, NeurIPS 2024) computing 256-dim reaction-aligned cosine similarity directly from sequence.
-5. **Interactive Visualizations & Publication Exports:**
-   - **Unified HTML report (`report_pdbe_kb_molstar.html`):** PDBe Mol\* 3D superposition bi-directionally synchronized with the PDBe-KB sequence & feature viewer (hover/click sync, **`Color by ΔLLR`** 3D mode, **Focus Active Sites**, SVG export).
+6. **Interactive Visualizations & Publication Exports:**
+   - **Unified HTML report (`report_pdbe_kb_molstar.html`):** PDBe Mol\* 3D superposition bi-directionally synchronized with the PDBe-KB sequence & feature viewer (hover/click sync, **`Color by ΔLLR`**, **`Color by ESM-IF1`**, **0p Cα descriptor cosine** track, **Focus Active Sites**, SVG export).
    - **Standalone sequence widget (`sequence_viewer_pdbe_kb.html`):** zero-CDN self-contained HTML/SVG/JS viewer (also rendered inline in Colab/Jupyter).
-   - Lightweight full-atom `py3Dmol` helper for Colab/Jupyter and 300-DPI Matplotlib figures (`comparison_matrices.png`, `comparison_1d_profile.png` with 4th $\Delta\text{LLR}$ panel, `batch_similarity_map.png`).
+   - Lightweight full-atom `py3Dmol` helper for Colab/Jupyter and 300-DPI Matplotlib figures (`comparison_matrices.png`, `comparison_1d_profile.png`, `batch_similarity_map.png`).
 
 ---
 
@@ -48,6 +53,9 @@ pip install "protein-pair-compare[plm] @ git+https://github.com/KarelBerka/prote
 
 # Everything including py3Dmol for Jupyter/Colab
 pip install "protein-pair-compare[all] @ git+https://github.com/KarelBerka/protein-pair-compare.git"
+
+# Optional 3D backbone inverse folding (ESM-IF1: fair-esm + torch-geometric + biotite)
+pip install "protein-pair-compare[inverse-folding] @ git+https://github.com/KarelBerka/protein-pair-compare.git"
 ```
 
 For Google Colab, click the **Open in Colab** badge above (the notebook installs `[colab]`, keeping Colab's preinstalled CUDA PyTorch intact).
@@ -71,12 +79,29 @@ npm run build    # production static bundle in web/dist/
 ### Command-Line Interface (`protein-pair-compare`)
 
 ```bash
-# Fast Sequence + 3D comparison (no PyTorch needed) — twilight-zone globins
+# Fast Sequence + 3D + 0p C-alpha + Conformal calibration (no PyTorch needed!) — twilight-zone globins
 protein-pair-compare compare P02144 P68871 \
   --no-plm \
+  --zerop \
+  --conformal \
   --regions "44-46,65-69,93-100" \
   --regions-label "Heme pocket" \
   --out results/myoglobin_vs_hbb
+
+# Pure C-alpha geometry 0p (aa_weight=0.0) + Enzyme catalytic comparison + custom conformal CSV
+protein-pair-compare compare P00760 P00766 \
+  --no-plm \
+  --zerop --zerop-aa-weight 0.0 \
+  --conformal --conformal-alpha 0.10 \
+  --enzyme \
+  --out results/trypsin_vs_chymotrypsin
+
+# 3D Backbone Inverse Folding (ESM-IF1) cross-threading & destabilizing substitutions (requires [inverse-folding])
+protein-pair-compare compare P00760 P00766 \
+  --no-plm \
+  --zerop \
+  --esm-if1 \
+  --out results/trypsin_vs_chymotrypsin_if1
 
 # Full 3-layer comparison with ESM-C + masked-marginal zero-shot ΔLLR + opt-in FAO/WHO allergenicity
 protein-pair-compare compare P02754 C6SY43 \
@@ -121,6 +146,12 @@ result = compare_proteins(
     run_plm=True,                  # Set False to skip pLM / PyTorch
     plm_model="esm2-150m",         # Aliases: esm2-35m, esm2-150m, esm2-650m, esmc-300m, esmc-600m, prostt5
     zs_mode="wt-marginal",         # "wt-marginal" | "masked-marginal" | "off"
+    run_zerop=True,                # Pure-NumPy 0p C-alpha alignment + SCOPe40 SVA/CRC
+    zerop_aa_weight=1.4,           # 1.4 (primary) or 0.0 (pure C-alpha geometry)
+    include_conformal=True,        # Pure-NumPy Venn-Abers [p0, p1], p-value & FNR/FDR
+    conformal_metric="tm_max",     # "tm_max" | "plm_mean_eba" | "seq_identity"
+    conformal_alpha=0.10,
+    run_esm_if1=False,             # Set True for 3D backbone inverse folding ([inverse-folding])
     include_allergenicity=False,   # Set True for FAO/WHO 80-AA & exact peptide rules
     include_enzyme=False,          # Set True for UniProt EC, Rhea & active-site 3D RMSD
     run_creep=False,               # Set True for Arnold lab CREEP enzyme-reaction cosine
@@ -128,6 +159,7 @@ result = compare_proteins(
 
 print(result.summary_df())
 print(result.disruptive_substitutions_df())
+print(result.destabilizing_substitutions_df())  # when run_esm_if1=True
 print(result.interpretation())
 result.save_outputs("results/myoglobin_vs_hbb", save_json=True)
 ```
@@ -144,6 +176,7 @@ result.save_outputs("results/myoglobin_vs_hbb", save_json=True)
 | `per_residue_profile.csv` | Full per-residue metrics along reference Protein A (SS, RSA %, pLDDT, BLOSUM62, 3D distance, EBA Z, $\Delta\text{LLR}$, entropy, active sites) |
 | `candidate_motifs.csv` | Top-5 shared pLM motifs with EBA Z-score, 3D distance, sequence identity, and mean RSA % (when pLM enabled) |
 | `disruptive_substitutions.csv` | Top-10 most disruptive zero-shot substitutions ranked by $\Delta\text{LLR}$ with site entropy, 3D distance, and RSA % (when MLM zero-shot enabled) |
+| `esm_if1_substitutions.csv` | Top-10 most structurally destabilizing substitutions ranked by 3D backbone-conditioned `ESM-IF1 ΔLLR` (when `--esm-if1` enabled) |
 | `comparison_matrices.png` & `comparison_1d_profile.png` | Publication-ready 300-DPI Matplotlib figures |
 | `batch_comparison.csv` & `batch_similarity_map.png` | Batch `1 vs. N` screening table and similarity landscape plot |
 
@@ -168,6 +201,9 @@ pytest -v -m "not network"
 ### 2. 3D Structure, Surface & Databases
 - **TM-align & TM-score:** Zhang, Y. & Skolnick, J. (2005). TM-align: a protein structure alignment algorithm based on the TM-score. *Nucleic Acids Research*, 33(7), 2302–2309. DOI: [10.1093/nar/gki524](https://doi.org/10.1093/nar/gki524)
 - **TM-score ≥ 0.5 fold threshold:** Xu, J. & Zhang, Y. (2010). How significant is a protein structure similarity with TM-score = 0.5? *Bioinformatics*, 26(7), 889–895. DOI: [10.1093/bioinformatics/btq066](https://doi.org/10.1093/bioinformatics/btq066)
+- **0p (zero-parameter C$\alpha$ structural alignment & SCOPe40 SVA/CRC):** Boger, R. S. & Doudna, J. A. (2026). A zero-parameter biophysical model outperforms learned protein structural alignments. *bioRxiv*. DOI: [10.64898/2026.12.03.771265](https://doi.org/10.64898/2026.12.03.771265) (calibration tables adapted under the MIT License from [`ronboger/zerop`](https://github.com/ronboger/zerop), Copyright © 2026 Ron Boger)
+- **Conformal Protein Retrieval (CPR):** Boger, R. S., Chithrananda, S., Angelopoulos, A. N., Yoon, P. H., Jordan, M. I., & Doudna, J. A. (2025). Functional protein mining with conformal guarantees. *Nature Communications*, 16, 85. DOI: [10.1038/s41467-024-55676-y](https://doi.org/10.1038/s41467-024-55676-y)
+- **Venn–Abers predictors:** Vovk, V. & Petej, I. (2014). Venn–Abers Predictors. *Proceedings of UAI 2014*, 829–838. [arXiv:1211.0025](https://arxiv.org/abs/1211.0025)
 - **DSSP secondary structure:** Kabsch, W. & Sander, C. (1983). Dictionary of protein secondary structure: pattern recognition of hydrogen-bonded and geometrical features. *Biopolymers*, 22(12), 2577–2637. DOI: [10.1002/bip.360221211](https://doi.org/10.1002/bip.360221211)
 - **Shrake–Rupley SASA:** Shrake, A. & Rupley, J. A. (1973). Environment and exposure to solvent of protein atoms. Lysozyme and insulin. *Journal of Molecular Biology*, 79(2), 351–371. DOI: [10.1016/0022-2836(73)90011-9](https://doi.org/10.1016/0022-2836(73)90011-9)
 - **MaxASA for RSA (%):** Tien, M. Z., Meyer, A. G., Sydykova, D. K., Spielman, S. J., & Wilke, C. O. (2013). Maximum allowed solvent accessibilities of residues in proteins. *PLOS ONE*, 8(11), e80635. DOI: [10.1371/journal.pone.0080635](https://doi.org/10.1371/journal.pone.0080635)
@@ -182,6 +218,8 @@ pytest -v -m "not network"
 - **ProstT5:** Heinzinger, M., Weissenow, K., Gomez Sanchez, J., Henkel, A., Mirdita, M., Steinegger, M., & Rost, B. (2024). Bilingual language model for protein sequence and structure. *NAR Genomics and Bioinformatics*, 6(4), lqae150. DOI: [10.1093/nargab/lqae150](https://doi.org/10.1093/nargab/lqae150)
 - **EBA (Embedding-Based Alignment Z-score):** Pantolini, L., Studer, G., Pereira, J., Durairaj, J., Tauriello, G., & Schwede, T. (2024). Embedding-based alignment: combining protein language models with dynamic programming alignment to detect structural similarities in the twilight-zone. *Bioinformatics*, 40(1), btad786. DOI: [10.1093/bioinformatics/btad786](https://doi.org/10.1093/bioinformatics/btad786)
 - **Zero-shot $\Delta\text{LLR}$ mutation effect scoring:** Meier, J., Rao, R., Verkuil, R., Liu, J., Sercu, T., & Rives, A. (2021). Language models enable zero-shot prediction of the effects of mutations on protein function. *NeurIPS 2021*, 34, 29287–29303. DOI: [10.1101/2021.07.09.450648](https://doi.org/10.1101/2021.07.09.450648)
+- **ESM-IF1 (3D backbone inverse folding, `--esm-if1`):** Hsu, C., Verkuil, R., Liu, J., Lin, Z., Hie, B., Sercu, T., Lerer, A., & Rives, A. (2022). Learning inverse folding from millions of predicted structures. *ICML 2022* (PMLR 162, 8946–8970). DOI: [10.1101/2022.04.10.487779](https://doi.org/10.1101/2022.04.10.487779)
+- **Structure- and evolution-guided protein engineering with ESM-IF1 (Doudna lab):** Skopintsev, P., Esain-Garcia, I., et al. & Doudna, J. A. (2026). Structure- and evolution-guided design of minimal RNA-guided nucleases. *Science*. DOI: [10.1126/science.aed6123](https://doi.org/10.1126/science.aed6123)
 
 ### 4. Enzyme & Catalytic Function (`--enzyme` / `--enzyme-creep`)
 - **Rhea reaction database:** Bansal, P. et al. (2022). Rhea, the reaction knowledgebase in 2022. *Nucleic Acids Research*, 50(D1), D693–D700. DOI: [10.1093/nar/gkab1016](https://doi.org/10.1093/nar/gkab1016)

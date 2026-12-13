@@ -1,16 +1,20 @@
 import "./styles.css";
+import { computeConformalLayer } from "./bio/conformal";
 import { computeEnzymeLayer } from "./bio/enzyme";
 import { loadProtein } from "./bio/fetchProtein";
 import { computePlmLayerFromEmbeddings } from "./bio/plm";
 import { computeSequenceLayer, parseResidueRanges } from "./bio/sequence";
 import { computeStructureLayer } from "./bio/structure";
+import { computeZeropLayer } from "./bio/zerop";
 import type {
+  ConformalLayerResult,
   EnzymeLayerResult,
   MotifRow,
   PlmLayerResult,
   ProteinData,
   SequenceLayerResult,
   StructureLayerResult,
+  ZeropLayerResult,
 } from "./bio/types";
 import {
   buildInterpretation,
@@ -60,6 +64,7 @@ const protBFileName = el<HTMLSpanElement>("prot-b-file-name");
 
 const modeEpitopeInput = el<HTMLInputElement>("mode-epitope");
 const modeEnzymeInput = el<HTMLInputElement>("mode-enzyme");
+const modeZeropInput = el<HTMLInputElement>("mode-zerop");
 const epitopesField = el<HTMLLabelElement>("epitopes-field");
 const epitopesInput = el<HTMLInputElement>("epitopes-a");
 const motifWindowInput = el<HTMLInputElement>("motif-window");
@@ -124,6 +129,8 @@ let lastState: {
   structRes: StructureLayerResult;
   plmRes: PlmLayerResult | null;
   enzymeRes: EnzymeLayerResult;
+  zeropRes: ZeropLayerResult;
+  conformalRes: ConformalLayerResult;
   summaryRows: SummaryRow[];
   epitopeSetA: Set<number>;
   activeMotif: MotifRow | null;
@@ -137,6 +144,10 @@ function isEpitopeMode(): boolean {
 
 function isEnzymeMode(): boolean {
   return modeEnzymeInput.checked;
+}
+
+function isZeropMode(): boolean {
+  return modeZeropInput.checked;
 }
 
 function syncModeFieldVisibility(): void {
@@ -367,12 +378,21 @@ function renderSummaryAndKpis(
   structRes: StructureLayerResult,
   plmRes: PlmLayerResult | null,
   enzymeRes: EnzymeLayerResult | null,
+  zeropRes: ZeropLayerResult | null,
+  conformalRes: ConformalLayerResult | null,
 ): SummaryRow[] {
   const tr = t();
   const pctSuffix = currentLang === "cs" ? " %" : "%";
   const includeEpitope = isEpitopeMode();
   const activeEnzymeRes = isEnzymeMode() ? enzymeRes : null;
-  const opts = { includeEpitope, enzymeRes: activeEnzymeRes };
+  const activeZeropRes = isZeropMode() ? zeropRes : null;
+  const activeConformalRes = isZeropMode() ? conformalRes : null;
+  const opts = {
+    includeEpitope,
+    enzymeRes: activeEnzymeRes,
+    zeropRes: activeZeropRes,
+    conformalRes: activeConformalRes,
+  };
 
   const interp = buildInterpretation(seqRes, structRes, plmRes, currentLang, opts);
   interpBanner.className = `interpretation-banner tone-${interp.tone}`;
@@ -451,6 +471,24 @@ function renderSummaryAndKpis(
     </div>`);
   }
 
+  if (activeZeropRes) {
+    kpiCards.push(`
+    <div class="kpi-card">
+      <div class="kpi-label">${escapeHtml(tr.kpiZeropLabel)}</div>
+      <div class="kpi-val" style="color: var(--zerop-color)">${tipHtml("zerop0p", `${(activeZeropRes.sva.fold.p * 100).toFixed(1)}${pctSuffix}`)}</div>
+      <div class="kpi-sub">${escapeHtml(tr.kpiZeropSub(activeZeropRes.sva.sfam.p, activeZeropRes.lddt, activeZeropRes.swrev3d))}</div>
+    </div>`);
+  }
+
+  if (activeConformalRes) {
+    kpiCards.push(`
+    <div class="kpi-card">
+      <div class="kpi-label">${escapeHtml(tr.kpiCprLabel)}</div>
+      <div class="kpi-val" style="color: var(--zerop-color)">${tipHtml("conformalCpr", activeConformalRes.pCalibrated.toFixed(3))}</div>
+      <div class="kpi-sub">${escapeHtml(tr.kpiCprSub(activeConformalRes.p0, activeConformalRes.p1, activeConformalRes.pValue))}</div>
+    </div>`);
+  }
+
   kpiGrid.innerHTML = kpiCards.join("");
 
   summaryTheadRow.innerHTML = tr.summaryCols.map((c) => `<th>${escapeHtml(c)}</th>`).join("");
@@ -514,6 +552,8 @@ function refreshRenderedModes(): void {
     lastState.structRes,
     lastState.plmRes,
     lastState.enzymeRes,
+    lastState.zeropRes,
+    lastState.conformalRes,
   );
   syncViewerControlVisibility(lastState.epitopeSetA, lastState.enzymeRes.activeSiteResnumsA);
   if (viewerCtrl) {
@@ -634,6 +674,8 @@ function applyLanguage(nextLang: Lang): void {
   el("hint-mode-epitope").textContent = tr.modeEpitopeHint;
   el("label-mode-enzyme").textContent = tr.modeEnzymeLabel;
   el("hint-mode-enzyme").textContent = tr.modeEnzymeHint;
+  el("label-mode-zerop").textContent = tr.modeZeropLabel;
+  el("hint-mode-zerop").textContent = tr.modeZeropHint;
   el("label-epitopes-a").textContent = tr.labelEpitopesA;
   el("label-motif-window").textContent = tr.labelMotifWindow;
   el("label-plm-model").textContent = tr.labelPlmModel;
@@ -696,6 +738,8 @@ function applyLanguage(nextLang: Lang): void {
       lastState.structRes,
       lastState.plmRes,
       lastState.enzymeRes,
+      lastState.zeropRes,
+      lastState.conformalRes,
     );
 
     let motifMsg: string | undefined;
@@ -761,13 +805,15 @@ async function runComparison(): Promise<void> {
     const seqRes = computeSequenceLayer(protA.seq, protB.seq);
     const structRes = computeStructureLayer(protA, protB, epitopeSetA);
     const enzymeRes = computeEnzymeLayer(protA, protB, structRes);
+    const zeropRes = computeZeropLayer(protA, protB);
+    const conformalRes = computeConformalLayer(seqRes, structRes, null, "tm_max", 0.1);
     const activeSiteSetA = enzymeRes.activeSiteResnumsA;
     const effEpi = isEpitopeMode() ? epitopeSetA : new Set<number>();
     const effAct = isEnzymeMode() ? activeSiteSetA : new Set<number>();
 
     resultsRoot.hidden = false;
     renderProteinInfo(protA, protB);
-    const summaryRows = renderSummaryAndKpis(seqRes, structRes, null, enzymeRes);
+    const summaryRows = renderSummaryAndKpis(seqRes, structRes, null, enzymeRes, zeropRes, conformalRes);
 
     lastState = {
       protA,
@@ -776,6 +822,8 @@ async function runComparison(): Promise<void> {
       structRes,
       plmRes: null,
       enzymeRes,
+      zeropRes,
+      conformalRes,
       summaryRows,
       epitopeSetA,
       activeMotif: null,
@@ -877,7 +925,14 @@ async function runComparison(): Promise<void> {
         if (lastState) {
           lastState.plmRes = plmRes;
           lastState.activeMotif = topMotif;
-          lastState.summaryRows = renderSummaryAndKpis(seqRes, structRes, plmRes, lastState.enzymeRes);
+          lastState.summaryRows = renderSummaryAndKpis(
+            seqRes,
+            structRes,
+            plmRes,
+            lastState.enzymeRes,
+            lastState.zeropRes,
+            lastState.conformalRes,
+          );
         }
         renderMotifsTable(plmRes);
 
@@ -928,6 +983,7 @@ form.addEventListener("submit", (ev) => {
 
 modeEpitopeInput.addEventListener("change", refreshRenderedModes);
 modeEnzymeInput.addEventListener("change", refreshRenderedModes);
+modeZeropInput.addEventListener("change", refreshRenderedModes);
 
 toggleEpitopes.addEventListener("change", () => {
   if (lastState && viewerCtrl) {

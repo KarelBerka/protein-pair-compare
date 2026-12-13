@@ -11,12 +11,15 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from protein_pair_compare.conformal import ConformalMetric, compute_conformal_layer
 from protein_pair_compare.enzyme import compute_enzyme_layer
+from protein_pair_compare.inverse_folding import compute_inverse_folding_layer
 from protein_pair_compare.plm import DEFAULT_PLM_MODEL, ZeroShotMode, compute_plm_layer
 from protein_pair_compare.references import get_references_for_result
 from protein_pair_compare.sequence import compute_sequence_layer
 from protein_pair_compare.structure_align import compute_structure_layer
 from protein_pair_compare.structures import load_protein, parse_residue_ranges
+from protein_pair_compare.zerop import ZEROP_AA_WEIGHT_PRIMARY, compute_zerop_layer
 
 _PLM_FAMILY_LABELS = {
     "esm2": "ESM-2",
@@ -46,10 +49,14 @@ class ComparisonResult:
     struct_res: dict[str, Any]
     plm_res: dict[str, Any] | None = None
     enzyme_res: dict[str, Any] | None = None
+    zerop_res: dict[str, Any] | None = None
+    if1_res: dict[str, Any] | None = None
+    conformal_res: dict[str, Any] | None = None
     highlight_regions_a: set[int] = field(default_factory=set)
     regions_label: str = "Highlighted Regions"
     include_allergenicity: bool = False
     include_enzyme: bool = False
+    include_conformal: bool = False
     zs_mode: ZeroShotMode = "wt-marginal"
     motif_window: int = 10
 
@@ -129,6 +136,70 @@ class ComparisonResult:
             },
         ])
 
+        if self.zerop_res is not None:
+            zp = self.zerop_res
+            sva = zp["sva"]
+            rmsd_z = f"{zp['rmsd_path_A']:.2f} Å" if np.isfinite(zp["rmsd_path_A"]) else "N/A"
+            rows.extend([
+                {
+                    "Layer": "2b. 0p Cα Geometry (Doudna lab)",
+                    "Metric": "0p swrev3d score / LDDT / TM_path / aligned length",
+                    "Value": f"{zp['swrev3d']:.1f} / {zp['lddt']:.3f} / {zp['tm_path']:.3f} / {zp['aln_len']} AA",
+                    "Interpretation": (
+                        f"Zero-parameter 55D ca_reflect (aa_weight={zp['aa_weight']:g}, "
+                        f"fwd-rev={zp['fwd_minus_rev']:.1f}, RMSD {rmsd_z})"
+                    ),
+                },
+                {
+                    "Layer": "2b. 0p SCOPe40 SVA / CRC",
+                    "Metric": "Calibrated Fold / Superfamily / Family probability",
+                    "Value": (
+                        f"Fold {sva['fold_p']:.3f} [{sva['fold_p_low']:.2f}–{sva['fold_p_high']:.2f}] / "
+                        f"Sfam {sva['sfam_p']:.3f} / Fam {sva['fam_p']:.3f}"
+                    ),
+                    "Interpretation": (
+                        f"SCOPe40 {sva['table']} SVA; CRC superfamily "
+                        + (
+                            f"PASS (≥ {zp['crc_sfam']['threshold']:.1f}, α={zp['crc_sfam']['alpha_certified']:g})"
+                            if zp["passes_crc_sfam"] and zp.get("crc_sfam")
+                            else (
+                                f"below cutoff ({zp['crc_sfam']['threshold']:.1f}, α={zp['crc_sfam']['alpha_certified']:g})"
+                                if zp.get("crc_sfam")
+                                else "N/A"
+                            )
+                        )
+                    ),
+                },
+            ])
+
+        if self.if1_res is not None:
+            if1 = self.if1_res
+            dll_ba = f"{if1['delta_ll_b_on_a']:+.3f}" if np.isfinite(if1["delta_ll_b_on_a"]) else "N/A"
+            dll_ab = f"{if1['delta_ll_a_on_b']:+.3f}" if np.isfinite(if1["delta_ll_a_on_b"]) else "N/A"
+            mean_if1 = f"{if1['mean_if1_dllr']:.2f}" if np.isfinite(if1["mean_if1_dllr"]) else "N/A"
+            rows.extend([
+                {
+                    "Layer": "2c. 3D Inverse Folding (ESM-IF1)",
+                    "Metric": "Cross-threading ΔLL (B→A / A→B) & 3D encoder cosine",
+                    "Value": f"{dll_ba} / {dll_ab} / cos={if1['encoder_global_cosine']:.3f}",
+                    "Interpretation": (
+                        f"Native A LL={if1['ll_native_a']:.2f} (PPL={if1['perplexity_native_a']:.1f}); "
+                        "ΔLL near 0 indicates B sequence fits A 3D backbone"
+                    ),
+                },
+                {
+                    "Layer": "2c. 3D Inverse Folding (ESM-IF1)",
+                    "Metric": "Per-residue 3D ΔLLR (mean / destabilizing ≤ -2)",
+                    "Value": (
+                        f"{mean_if1} / {if1['n_destabilizing_2']} of {if1['n_substituted']} "
+                        f"({if1['frac_destabilizing_2_pct']:.1f}%)"
+                    ),
+                    "Interpretation": (
+                        f"Strongly destabilizing (≤ -4): {if1['n_destabilizing_4']} sites on A's N-CA-C backbone"
+                    ),
+                },
+            ])
+
         if self.plm_res is not None:
             plm = self.plm_res
             fam_lbl = _PLM_FAMILY_LABELS.get(plm.get("model_family", "esm2"), "pLM")
@@ -203,6 +274,21 @@ class ComparisonResult:
                     "Interpretation": f"256-dim reaction-aligned embedding ({creep['split']}, Arnold lab CARE)",
                 })
 
+        if self.conformal_res is not None:
+            cpr = self.conformal_res
+            rows.append({
+                "Layer": "5. Conformal Retrieval (CPR)",
+                "Metric": f"Venn-Abers P(homolog) [{cpr['metric']}] / split p-value",
+                "Value": (
+                    f"{cpr['p_calibrated']:.3f} [{cpr['p0']:.2f}–{cpr['p1']:.2f}] / "
+                    f"p = {cpr['p_value']:.4f}"
+                ),
+                "Interpretation": (
+                    f"{cpr['decision']} (λ_FDR={cpr['lambda_fdr']:.3f}, λ_FNR={cpr['lambda_fnr']:.3f}; "
+                    f"{cpr['calibration_source']})"
+                ),
+            })
+
         if st.get("region_stats"):
             rs = st["region_stats"]
             rmsd_txt = f"{rs['region_rmsd_A']:.2f} Å" if not np.isnan(rs["region_rmsd_A"]) else "N/A"
@@ -226,6 +312,12 @@ class ComparisonResult:
         if self.plm_res is None or self.plm_res.get("zero_shot") is None:
             return pd.DataFrame()
         return self.plm_res["zero_shot"]["disruptive_df"]
+
+    def destabilizing_substitutions_df(self) -> pd.DataFrame:
+        """Return the Top-10 most 3D-destabilizing ESM-IF1 substitutions (empty DataFrame if disabled)."""
+        if self.if1_res is None:
+            return pd.DataFrame()
+        return self.if1_res["destabilizing_df"]
 
     def references(self) -> list[dict[str, str]]:
         """Return bibliographic references for the exact methods, models, and databases used in this comparison."""
@@ -264,6 +356,14 @@ class ComparisonResult:
         if self.enzyme_res is not None and self.enzyme_res.get("active_site_stats"):
             act_set = set(self.enzyme_res["active_site_stats"]["resnums_a"])
             cols["is_active_site_A"] = [int(rn) in act_set for rn in self.prot_a["resnums"]]
+        if self.zerop_res is not None:
+            la = len(self.prot_a["seq"])
+            cols["zerop_cos_aligned"] = np.round(self.zerop_res["cos_aligned_1d"][:la], 3)
+            cols["zerop_cos_max"] = np.round(self.zerop_res["cos_max_1d"][:la], 3)
+        if self.if1_res is not None:
+            la = len(self.prot_a["seq"])
+            cols["esm_if1_dllr"] = np.round(self.if1_res["if1_dllr_1d"][:la], 3)
+            cols["esm_if1_entropy_bits"] = np.round(self.if1_res["if1_entropy_1d"][:la], 3)
         if self.plm_res is not None:
             la = len(self.prot_a["seq"])
             cols["plm_eba_aligned"] = np.round(self.plm_res["plm_eba_aligned_1d"][:la], 3)
@@ -334,6 +434,23 @@ class ComparisonResult:
             creep = self.enzyme_res.get("creep")
             if creep is not None:
                 notes.append(f"CREEP reaction-enzyme cosine: {creep['cosine_similarity']:.3f}.")
+        if self.zerop_res is not None:
+            sva = self.zerop_res["sva"]
+            notes.append(
+                f"0p Cα geometry: swrev3d={self.zerop_res['swrev3d']:.1f}, "
+                f"SCOPe40 P(Fold)={sva['fold_p']:.2f}, P(Sfam)={sva['sfam_p']:.2f}."
+            )
+        if self.if1_res is not None and np.isfinite(self.if1_res["delta_ll_b_on_a"]):
+            notes.append(
+                f"ESM-IF1 3D threading ΔLL(B→A)={self.if1_res['delta_ll_b_on_a']:+.2f} "
+                f"(encoder cos={self.if1_res['encoder_global_cosine']:.3f})."
+            )
+        if self.conformal_res is not None:
+            cpr = self.conformal_res
+            notes.append(
+                f"Conformal CPR ({cpr['metric']}): P={cpr['p_calibrated']:.2f} "
+                f"[{cpr['p0']:.2f}–{cpr['p1']:.2f}], p={cpr['p_value']:.4f}."
+            )
 
         return " ".join([base, *notes])
 
@@ -475,6 +592,75 @@ class ComparisonResult:
                     else None
                 ),
             }
+        if self.zerop_res is not None:
+            zp = self.zerop_res
+            out["zerop"] = {
+                "aa_weight": zp["aa_weight"],
+                "fwd_score": _safe_float(zp["fwd_score"], 2),
+                "rev_score": _safe_float(zp["rev_score"], 2),
+                "fwd_minus_rev": _safe_float(zp["fwd_minus_rev"], 2),
+                "lddt": _safe_float(zp["lddt"], 4),
+                "tm_path": _safe_float(zp["tm_path"], 4),
+                "rmsd_path_A": _safe_float(zp["rmsd_path_A"], 3),
+                "swrev3d": _safe_float(zp["swrev3d"], 2),
+                "aln_len": zp["aln_len"],
+                "aln_ident_pct": _safe_float(zp["aln_ident_pct"], 2),
+                "mean_cos_aln": _safe_float(zp["mean_cos_aln"], 4),
+                "sva": {k: (_safe_float(v, 5) if isinstance(v, (int, float)) else v) for k, v in zp["sva"].items()},
+                "passes_crc_sfam": zp["passes_crc_sfam"],
+                "passes_crc_fold": zp["passes_crc_fold"],
+                "crc_sfam": zp["crc_sfam"],
+                "crc_fold": zp["crc_fold"],
+            }
+        if self.if1_res is not None:
+            if1 = self.if1_res
+            top_destab = []
+            if not if1["destabilizing_df"].empty:
+                for rec in if1["destabilizing_df"].to_dict(orient="records"):
+                    top_destab.append({
+                        k: (None if isinstance(v, (float, np.floating)) and not np.isfinite(v) else v)
+                        for k, v in rec.items()
+                    })
+            out["inverse_folding"] = {
+                "model_name": if1["model_name"],
+                "backbone_complete_a": if1["backbone_complete_a"],
+                "backbone_complete_b": if1["backbone_complete_b"],
+                "ll_native_a": _safe_float(if1["ll_native_a"], 4),
+                "perplexity_native_a": _safe_float(if1["perplexity_native_a"], 2),
+                "ll_threaded_b_on_a": _safe_float(if1["ll_threaded_b_on_a"], 4),
+                "delta_ll_b_on_a": _safe_float(if1["delta_ll_b_on_a"], 4),
+                "ll_native_b": _safe_float(if1["ll_native_b"], 4),
+                "ll_threaded_a_on_b": _safe_float(if1["ll_threaded_a_on_b"], 4),
+                "delta_ll_a_on_b": _safe_float(if1["delta_ll_a_on_b"], 4),
+                "encoder_global_cosine": _safe_float(if1["encoder_global_cosine"], 4),
+                "encoder_aligned_cosine": _safe_float(if1["encoder_aligned_cosine"], 4),
+                "n_substituted": if1["n_substituted"],
+                "mean_if1_dllr": _safe_float(if1["mean_if1_dllr"], 3),
+                "n_destabilizing_2": if1["n_destabilizing_2"],
+                "n_destabilizing_4": if1["n_destabilizing_4"],
+                "frac_destabilizing_2_pct": _safe_float(if1["frac_destabilizing_2_pct"], 2),
+                "top_destabilizing": top_destab,
+            }
+        if self.conformal_res is not None:
+            cpr = self.conformal_res
+            out["conformal"] = {
+                "metric": cpr["metric"],
+                "score": _safe_float(cpr["score"], 4),
+                "calibration_source": cpr["calibration_source"],
+                "n_cal": cpr["n_cal"],
+                "p0": _safe_float(cpr["p0"], 4),
+                "p1": _safe_float(cpr["p1"], 4),
+                "p_calibrated": _safe_float(cpr["p_calibrated"], 4),
+                "interval_width": _safe_float(cpr["interval_width"], 4),
+                "p_value": _safe_float(cpr["p_value"], 5),
+                "alpha": cpr["alpha"],
+                "delta": cpr["delta"],
+                "lambda_fnr": _safe_float(cpr["lambda_fnr"], 4),
+                "lambda_fdr": _safe_float(cpr["lambda_fdr"], 4),
+                "passes_fnr": cpr["passes_fnr"],
+                "passes_fdr": cpr["passes_fdr"],
+                "decision": cpr["decision"],
+            }
         out["references"] = self.references()
         return out
 
@@ -512,6 +698,11 @@ class ComparisonResult:
                 p_disr = odir / "disruptive_substitutions.csv"
                 self.disruptive_substitutions_df().to_csv(p_disr, index=False, encoding="utf-8-sig")
                 written["disruptive_substitutions"] = p_disr
+
+        if self.if1_res is not None:
+            p_if1 = odir / "esm_if1_substitutions.csv"
+            self.destabilizing_substitutions_df().to_csv(p_if1, index=False, encoding="utf-8-sig")
+            written["esm_if1_substitutions"] = p_if1
 
         if save_json:
             p_json = odir / "summary.json"
@@ -566,11 +757,19 @@ def compare_proteins(
     include_enzyme: bool = False,
     run_creep: bool = False,
     creep_split: str = "easy_split",
+    run_zerop: bool = False,
+    zerop_aa_weight: float = ZEROP_AA_WEIGHT_PRIMARY,
+    run_esm_if1: bool = False,
+    include_conformal: bool = False,
+    conformal_metric: ConformalMetric = "tm_max",
+    conformal_alpha: float = 0.10,
+    conformal_delta: float = 0.10,
+    conformal_calibration_path: str | Path | None = None,
     compute_annotations_a: bool = True,
     compute_annotations_b: bool = True,
     cache_dir: str | Path = "structures_cache",
 ) -> ComparisonResult:
-    """Compare two proteins across sequence, 3D structure (TM-align + DSSP + RSA), optional pLM, and enzyme layers."""
+    """Compare two proteins across sequence, 3D structure (TM-align + 0p + DSSP + RSA), pLM, ESM-IF1, enzyme, and CPR."""
     region_set = parse_residue_ranges(highlight_regions_a)
     prot_a = load_protein(
         protein_a_id,
@@ -583,7 +782,7 @@ def compare_proteins(
         protein_b_id,
         label=label_b,
         trim_signal=trim_signal,
-        compute_annotations=compute_annotations_b,
+        compute_annotations=compute_annotations_b or run_esm_if1,
         cache_dir=cache_dir,
     )
     return compare_loaded_proteins(
@@ -599,6 +798,14 @@ def compare_proteins(
         include_enzyme=include_enzyme,
         run_creep=run_creep,
         creep_split=creep_split,
+        run_zerop=run_zerop,
+        zerop_aa_weight=zerop_aa_weight,
+        run_esm_if1=run_esm_if1,
+        include_conformal=include_conformal,
+        conformal_metric=conformal_metric,
+        conformal_alpha=conformal_alpha,
+        conformal_delta=conformal_delta,
+        conformal_calibration_path=conformal_calibration_path,
     )
 
 
@@ -616,6 +823,14 @@ def compare_loaded_proteins(
     include_enzyme: bool = False,
     run_creep: bool = False,
     creep_split: str = "easy_split",
+    run_zerop: bool = False,
+    zerop_aa_weight: float = ZEROP_AA_WEIGHT_PRIMARY,
+    run_esm_if1: bool = False,
+    include_conformal: bool = False,
+    conformal_metric: ConformalMetric = "tm_max",
+    conformal_alpha: float = 0.10,
+    conformal_delta: float = 0.10,
+    conformal_calibration_path: str | Path | None = None,
 ) -> ComparisonResult:
     """Run comparison layers on already-loaded protein dictionaries."""
     region_set = parse_residue_ranges(highlight_regions_a)
@@ -628,6 +843,28 @@ def compare_loaded_proteins(
         include_allergenicity=include_allergenicity,
     )
     struct_res = compute_structure_layer(prot_a, prot_b, highlight_regions_a=region_set or None)
+    zerop_res = (
+        compute_zerop_layer(
+            prot_a,
+            prot_b,
+            aa_weight=zerop_aa_weight,
+            crc_alpha=conformal_alpha,
+        )
+        if run_zerop
+        else None
+    )
+    if1_res = (
+        compute_inverse_folding_layer(
+            prot_a,
+            prot_b,
+            struct_res,
+            seq_res=seq_res,
+            highlight_regions_a=region_set or None,
+            regions_label=regions_label,
+        )
+        if run_esm_if1
+        else None
+    )
     plm_res = (
         compute_plm_layer(
             prot_a,
@@ -654,6 +891,19 @@ def compare_loaded_proteins(
         if effective_enzyme
         else None
     )
+    conformal_res = (
+        compute_conformal_layer(
+            seq_res,
+            struct_res,
+            plm_res,
+            metric=conformal_metric,
+            alpha=conformal_alpha,
+            delta=conformal_delta,
+            calibration_path=conformal_calibration_path,
+        )
+        if include_conformal
+        else None
+    )
     return ComparisonResult(
         prot_a=prot_a,
         prot_b=prot_b,
@@ -661,10 +911,14 @@ def compare_loaded_proteins(
         struct_res=struct_res,
         plm_res=plm_res,
         enzyme_res=enzyme_res,
+        zerop_res=zerop_res,
+        if1_res=if1_res,
+        conformal_res=conformal_res,
         highlight_regions_a=region_set,
         regions_label=regions_label,
         include_allergenicity=include_allergenicity,
         include_enzyme=effective_enzyme,
+        include_conformal=include_conformal,
         zs_mode=zs_mode,
         motif_window=motif_window,
     )
@@ -686,13 +940,21 @@ def batch_compare(
     include_enzyme: bool = False,
     run_creep: bool = False,
     creep_split: str = "easy_split",
+    run_zerop: bool = False,
+    zerop_aa_weight: float = ZEROP_AA_WEIGHT_PRIMARY,
+    run_esm_if1: bool = False,
+    include_conformal: bool = False,
+    conformal_metric: ConformalMetric = "tm_max",
+    conformal_alpha: float = 0.10,
+    conformal_delta: float = 0.10,
+    conformal_calibration_path: str | Path | None = None,
     cache_dir: str | Path = "structures_cache",
     save_reports_dir: str | Path | None = None,
 ) -> tuple[pd.DataFrame, list[ComparisonResult]]:
     """Screen a reference Protein A against a list of target protein identifiers (1 vs. N)."""
     region_set = parse_residue_ranges(highlight_regions_a)
     effective_enzyme = include_enzyme or run_creep
-    compute_full_b = save_reports_dir is not None
+    compute_full_b = (save_reports_dir is not None) or run_esm_if1
     prot_a = load_protein(
         protein_a_id,
         label=label_a,
@@ -728,6 +990,14 @@ def batch_compare(
             include_enzyme=effective_enzyme,
             run_creep=run_creep,
             creep_split=creep_split,
+            run_zerop=run_zerop,
+            zerop_aa_weight=zerop_aa_weight,
+            run_esm_if1=run_esm_if1,
+            include_conformal=include_conformal,
+            conformal_metric=conformal_metric,
+            conformal_alpha=conformal_alpha,
+            conformal_delta=conformal_delta,
+            conformal_calibration_path=conformal_calibration_path,
         )
         results.append(res)
 
@@ -742,6 +1012,15 @@ def batch_compare(
             row["Longest Exact (AA)"] = res.seq_res["kmers"]["longest_exact_len"]
         row["TM-score (max)"] = round(res.struct_res["tm_max"], 3)
         row["RMSD (Å)"] = round(res.struct_res["rmsd_A"], 2)
+        if res.zerop_res is not None:
+            row["0p swrev3d"] = round(res.zerop_res["swrev3d"], 1)
+            row["0p LDDT"] = round(res.zerop_res["lddt"], 3)
+            row["0p P(Fold)"] = round(res.zerop_res["sva"]["fold_p"], 3)
+            row["0p P(Sfam)"] = round(res.zerop_res["sva"]["sfam_p"], 3)
+        if res.if1_res is not None:
+            d_ba = res.if1_res["delta_ll_b_on_a"]
+            row["ESM-IF1 ΔLL (B→A)"] = round(d_ba, 3) if np.isfinite(d_ba) else np.nan
+            row["ESM-IF1 Enc Cos"] = round(res.if1_res["encoder_global_cosine"], 3)
         if res.plm_res is not None:
             row["pLM Global Cos"] = round(res.plm_res["global_cosine"], 3)
             row["pLM Mean EBA Z"] = round(res.plm_res["plm_mean_eba"], 2)
@@ -758,6 +1037,12 @@ def batch_compare(
             row["Shared Rhea"] = len(res.enzyme_res["shared_rhea"])
             if res.enzyme_res.get("creep") is not None:
                 row["CREEP Cos"] = round(res.enzyme_res["creep"]["cosine_similarity"], 3)
+        if res.conformal_res is not None:
+            cpr = res.conformal_res
+            row["CPR P(match)"] = round(cpr["p_calibrated"], 3)
+            row["CPR Interval"] = f"[{cpr['p0']:.2f}, {cpr['p1']:.2f}]"
+            row["CPR p-value"] = round(cpr["p_value"], 4)
+            row[f"CPR FDR Hit (α={cpr['alpha']:g})"] = bool(cpr["passes_fdr"])
         if res.struct_res.get("region_stats"):
             r_rmsd = res.struct_res["region_stats"]["region_rmsd_A"]
             row[f"{regions_label} RMSD (Å)"] = round(r_rmsd, 2) if not np.isnan(r_rmsd) else np.nan

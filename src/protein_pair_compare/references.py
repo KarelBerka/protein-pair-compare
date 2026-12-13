@@ -77,6 +77,17 @@ METHOD_REFERENCES: dict[str, dict[str, str]] = {
         "doi": "10.1093/bioinformatics/btq066",
         "url": "https://doi.org/10.1093/bioinformatics/btq066",
     },
+    "zerop_2026": {
+        "key": "zerop_2026",
+        "category": "2. 3D Structure, Surface & Databases",
+        "method": "0p zero-parameter C-alpha structural alignment & SCOPe40 SVA/CRC",
+        "authors": "Boger, R. S. & Doudna, J. A.",
+        "year": "2026",
+        "title": "A zero-parameter biophysical model outperforms learned protein structural alignments",
+        "venue": "bioRxiv (December 2026)",
+        "doi": "10.64898/2026.12.03.771265",
+        "url": "https://doi.org/10.64898/2026.12.03.771265",
+    },
     "dssp_1983": {
         "key": "dssp_1983",
         "category": "2. 3D Structure, Surface & Databases",
@@ -210,6 +221,50 @@ METHOD_REFERENCES: dict[str, dict[str, str]] = {
         "doi": "10.1101/2021.07.09.450648",
         "url": "https://doi.org/10.1101/2021.07.09.450648",
     },
+    "esm_if1_2022": {
+        "key": "esm_if1_2022",
+        "category": "3. Protein Language Models & Zero-Shot Scoring",
+        "method": "ESM-IF1 3D backbone inverse folding (GVP-Transformer)",
+        "authors": "Hsu, C., Verkuil, R., Liu, J., Lin, Z., Hie, B., Sercu, T., Lerer, A., & Rives, A.",
+        "year": "2022",
+        "title": "Learning inverse folding from millions of predicted structures",
+        "venue": "ICML 2022, PMLR 162, 8946–8970",
+        "doi": "10.1101/2022.04.10.487779",
+        "url": "https://doi.org/10.1101/2022.04.10.487779",
+    },
+    "syntnpb_2026": {
+        "key": "syntnpb_2026",
+        "category": "3. Protein Language Models & Zero-Shot Scoring",
+        "method": "Structure- and evolution-guided inverse folding design (Doudna lab)",
+        "authors": "Skopintsev, P. et al. & Doudna, J. A.",
+        "year": "2026",
+        "title": "Structure and evolution-guided design of minimal RNA-guided nucleases",
+        "venue": "Science (July 2026)",
+        "doi": "10.1126/science.aed6123",
+        "url": "https://doi.org/10.1126/science.aed6123",
+    },
+    "cpr_2025": {
+        "key": "cpr_2025",
+        "category": "4. Statistical Calibration & Enzyme Function",
+        "method": "Conformal Protein Retrieval (conformal risk control, LTT FDR, Venn-Abers)",
+        "authors": "Boger, R. S., Chithrananda, S., Angelopoulos, A. N., Yoon, P. H., Jordan, M. I., & Doudna, J. A.",
+        "year": "2025",
+        "title": "Functional protein mining with conformal guarantees",
+        "venue": "Nature Communications, 16, 85",
+        "doi": "10.1038/s41467-024-55676-y",
+        "url": "https://doi.org/10.1038/s41467-024-55676-y",
+    },
+    "venn_abers_2014": {
+        "key": "venn_abers_2014",
+        "category": "4. Statistical Calibration & Enzyme Function",
+        "method": "Venn-Abers probability calibration predictors",
+        "authors": "Vovk, V. & Petej, I.",
+        "year": "2014",
+        "title": "Venn-Abers Predictors",
+        "venue": "UAI 2014, arXiv:1211.0025",
+        "doi": "",
+        "url": "https://arxiv.org/abs/1211.0025",
+    },
     # 4. Enzyme & Catalytic Function
     "rhea_2022": {
         "key": "rhea_2022",
@@ -334,6 +389,15 @@ def get_references_for_result(result: ComparisonResult) -> list[dict[str, str]]:
         keys.append("eba_2024")
         if result.plm_res.get("zero_shot") is not None:
             keys.append("meier_zeroshot_2021")
+
+    if result.zerop_res is not None:
+        keys.extend(["zerop_2026", "cpr_2025", "venn_abers_2014"])
+
+    if result.if1_res is not None:
+        keys.extend(["esm_if1_2022", "syntnpb_2026"])
+
+    if result.conformal_res is not None:
+        keys.extend(["cpr_2025", "venn_abers_2014"])
 
     if result.enzyme_res is not None:
         if "uniprot_2025" not in keys:

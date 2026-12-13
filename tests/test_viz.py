@@ -106,6 +106,36 @@ def test_unified_molstar_report_with_enzyme_active_sites_and_creep(helix_pair_pd
     _validate_html_scripts_with_node(report_html, tmp_path, "molstar_enzyme_report")
 
 
+def test_unified_molstar_report_with_zerop_conformal_and_esm_if1(
+    helix_pair_pdbs, mock_esm_if1_env, tmp_path: Path
+):
+    path_a, path_b = helix_pair_pdbs
+    res = compare_proteins(
+        str(path_a),
+        str(path_b),
+        run_plm=True,
+        plm_model="mock-esm",
+        run_zerop=True,
+        include_conformal=True,
+        run_esm_if1=True,
+    )
+    report_html = build_molstar_report_html(res)
+    assert "0p P(Fold):" in report_html
+    assert "ESM-IF1 ΔLL:" in report_html
+    assert "CPR P:" in report_html
+    assert "Color by ESM-IF1" in report_html
+    assert "0p Cα Descriptor Cosine" in report_html
+    assert "3D Inverse Folding (ESM-IF1 ΔLLR)" in report_html
+    assert "0p (Cα geometry)" in report_html
+    assert "10.64898/2026.12.03.771265" in report_html
+    assert "10.1038/s41467-024-55676-y" in report_html
+    assert "10.1101/2022.04.10.487779" in report_html
+    assert "10.1126/science.aed6123" in report_html
+    ref_keys = {r["key"] for r in res.references()}
+    assert {"zerop_2026", "cpr_2025", "venn_abers_2014", "esm_if1_2022", "syntnpb_2026"} <= ref_keys
+    _validate_html_scripts_with_node(report_html, tmp_path, "molstar_v05_report")
+
+
 def test_colab_notebook_json_and_python_syntax():
     nb_path = Path(__file__).resolve().parents[1] / "Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb"
     assert nb_path.exists()

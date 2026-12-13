@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "protein-pair-compare: Pairwise Protein Comparison Across Sequence, 3D Structure, pLM Zero-Shot ΔLLR, and Enzyme Layers"
+title: "protein-pair-compare: Pairwise Protein Comparison Across Sequence, 3D Structure, 0p C-alpha, Conformal Calibration, pLM Zero-Shot ΔLLR, ESM-IF1, and Enzyme Layers"
 message: "If you use this package, notebook, or interactive viewer in your research, please cite it as below."
 type: software
 authors:
@@ -7,17 +7,21 @@ authors:
     given-names: "Karel"
     affiliation: "Palacký University Olomouc"
 license: MIT
-version: "0.4.0"
-date-released: "2026-12-12"
+version: "0.5.0"
+date-released: "2026-12-13"
 repository-code: "https://github.com/KarelBerka/protein-pair-compare"
 keywords:
   - bioinformatics
   - structural-biology
   - protein-comparison
   - tm-align
+  - zerop
+  - conformal-prediction
   - esm-2
   - esm-c
   - prostt5
+  - esm-if1
+  - inverse-folding
   - zero-shot
   - creep
   - pdbe-kb

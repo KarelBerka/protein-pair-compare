@@ -31,6 +31,8 @@ export type ExplanationKey =
   | "epitopeRmsd"
   | "enzymeEc"
   | "enzymeActiveSite"
+  | "zerop0p"
+  | "conformalCpr"
   | "motifEbaZ"
   | "motifCos"
   | "motifSeqId"
@@ -72,6 +74,8 @@ export const I18N = {
     modeEpitopeHint: "80-AA okno (≥35 %), přesné 6/8-AA peptidy a 3D RMSD epitopů",
     modeEnzymeLabel: "Hledání enzymů (UniProt EC, Rhea & aktivní místa)",
     modeEnzymeHint: "Hierarchie EC (L0–L4), sdílené Rhea reakce a 3D RMSD katalytických reziduí",
+    modeZeropLabel: "0p Cα & Konformní kalibrace (Doudna lab)",
+    modeZeropHint: "Bezparametrický 0p Cα model (SCOPe40 P(Fold/Sfam)) + Venn–Abers interval & p-hodnota",
     labelEpitopesA: "Epitopy na Protein A (1-based úseky)",
     labelMotifWindow: "Délka okna motivu (AA)",
     labelPlmModel: "pLM model v prohlížeči (ESM-2 ONNX)",
@@ -126,6 +130,10 @@ export const I18N = {
     kpiActLabel: "Aktivní místa 3D RMSD",
     kpiActNone: "Bez UniProt aktivních míst",
     kpiActSub: (cons: number, aligned: number, pct: number) => `${cons}/${aligned} konzerv. (${pct.toFixed(0)} %)`,
+    kpiZeropLabel: "0p Cα P(Fold) / SCOPe40",
+    kpiZeropSub: (sfamP: number, lddt: number, sw: number) => `Sfam ${(sfamP * 100).toFixed(1)} % • LDDT ${lddt.toFixed(2)} • ${sw.toFixed(0)}`,
+    kpiCprLabel: "Konformní P (Venn–Abers)",
+    kpiCprSub: (p0: number, p1: number, pval: number) => `[${p0.toFixed(2)}–${p1.toFixed(2)}] • p=${pval.toFixed(3)}`,
     ecMatchLabel: (level: number | null, topClassCode: string | null) => {
       if (level === null) return "Neanotováno (chybí EC u jednoho nebo obou proteinů)";
       const names: Record<number, string> = {
@@ -283,6 +291,14 @@ export const I18N = {
       l4Act: "4. Enzym (Aktivní místa)",
       m11Act: "3D RMSD aktivních míst / konzervace AA",
       i11Act: (aligned: number, total: number) => `Zarovnáno ${aligned} z ${total} UniProt katalytických reziduí v A`,
+      l2Zerop: "2b. 0p Cα (Boger & Doudna)",
+      m12Zerop: "swrev3d / Cα LDDT / TM-path (zarovnání 0p)",
+      i12Zerop: (foldP: number, sfamP: number, famP: number, passCrc: boolean) =>
+        `SCOPe40 SVA: Fold ${(foldP * 100).toFixed(1)} %, Sfam ${(sfamP * 100).toFixed(1)} %, Fam ${(famP * 100).toFixed(1)} % • CRC α=0.10: ${passCrc ? "PROŠEL" : "pod prahem"}`,
+      lCpr: "Konformní kalibrace (CPR)",
+      m13Cpr: "Venn–Abers P(stejný záhyb) [p0–p1] / p-hodnota",
+      i13Cpr: (passFdr: boolean, passFnr: boolean, lamFdr: number) =>
+        `${passFdr ? "VYSOKÁ JISTOTA (FDR ≤ 10 %)" : passFnr ? "KANDIDÁTNÍ ZÁSAH (FNR ≤ 10 %)" : "Pod prahem"} • λ_FDR=${Number.isFinite(lamFdr) ? lamFdr.toFixed(3) : "—"}`,
     },
 
     interp: {
@@ -307,9 +323,11 @@ export const I18N = {
       enzymeEcNote: (lbl: string) => `Enzym EC: ${lbl}.`,
       enzymeActNote: (cons: number, aligned: number, rmsd: number) =>
         `Geometrie aktivního místa: ${cons}/${aligned} konzervovaných reziduí (RMSD ${rmsd.toFixed(2)} Å).`,
+      zeropNote: (foldP: number, sfamP: number, cprP: number, pval: number) =>
+        `0p Cα SCOPe40: P(Fold)=${(foldP * 100).toFixed(1)} %, P(Sfam)=${(sfamP * 100).toFixed(1)} %; konformní CPR P=${cprP.toFixed(3)} (p=${pval.toFixed(3)}).`,
     },
 
-    refsHeading: "Reference metod a databází (13 citací)",
+    refsHeading: "Reference metod a databází (16 citací)",
     refsHtml: `
       <div class="refs-grid">
         <div>
@@ -322,10 +340,13 @@ export const I18N = {
           </ul>
         </div>
         <div>
-          <h4>2. 3D struktura &amp; jazykové modely (pLM)</h4>
+          <h4>2. 3D struktura, 0p Cα, CPR &amp; pLM</h4>
           <ul>
             <li><strong>TM-align &amp; TM-score:</strong> Zhang, Y. &amp; Skolnick, J. (2005). <em>Nucleic Acids Res.</em>, 33(7), 2302–2309. <a href="https://doi.org/10.1093/nar/gki524" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/gki524</a></li>
             <li><strong>Práh TM-score ≥ 0,5:</strong> Xu, J. &amp; Zhang, Y. (2010). <em>Bioinformatics</em>, 26(7), 889–895. <a href="https://doi.org/10.1093/bioinformatics/btq066" target="_blank" rel="noopener noreferrer">doi:10.1093/bioinformatics/btq066</a></li>
+            <li><strong>0p (zero-parameter Cα alignment):</strong> Boger, R. S. &amp; Doudna, J. A. (2026). <em>bioRxiv</em>. <a href="https://doi.org/10.64898/2026.12.03.771265" target="_blank" rel="noopener noreferrer">doi:10.64898/2026.12.03.771265</a></li>
+            <li><strong>Conformal Protein Retrieval (CPR):</strong> Boger, R. S. et al. &amp; Doudna, J. A. (2025). <em>Nature Communications</em>, 16, 85. <a href="https://doi.org/10.1038/s41467-024-55676-y" target="_blank" rel="noopener noreferrer">doi:10.1038/s41467-024-55676-y</a></li>
+            <li><strong>Venn–Abers prediktory:</strong> Vovk, V. &amp; Petej, I. (2014). <em>UAI 2014</em>. <a href="https://arxiv.org/abs/1211.0025" target="_blank" rel="noopener noreferrer">arXiv:1211.0025</a></li>
             <li><strong>ESM-2:</strong> Lin, Z. et al. (2023). <em>Science</em>, 379(6637), 1123–1130. <a href="https://doi.org/10.1126/science.ade2574" target="_blank" rel="noopener noreferrer">doi:10.1126/science.ade2574</a></li>
             <li><strong>EBA Z-skóre:</strong> Pantolini, L. et al. (2024). <em>Bioinformatics</em>, 40(1), btad786. <a href="https://doi.org/10.1093/bioinformatics/btad786" target="_blank" rel="noopener noreferrer">doi:10.1093/bioinformatics/btad786</a></li>
           </ul>
@@ -391,6 +412,14 @@ export const I18N = {
         title: "3D geometrie aktivního místa",
         body: "Cα RMSD (Å) a procento konzervovaných aminokyselin v UniProtem anotovaných katalytických / aktivních místech po 3D superpozici TM-align.",
       },
+      zerop0p: {
+        title: "0p bezparametrické Cα zarovnání (Boger & Doudna 2026)",
+        body: "Netrénované 55D geometrické deskriptory pouze z Cα atomů, afinní Smith–Waterman s obráceným dotazem (decoy) a 3D přeskórování swrev3d = max(0, fwd−rev)·√(LDDT·TM) kalibrované na SCOPe40 SVA (pravděpodobnost Fold / Superfamily / Family) a Stage-2 CRC.",
+      },
+      conformalCpr: {
+        title: "Konformní kalibrace (CPR / Venn–Abers, Doudna lab 2025)",
+        body: "Distribučně nezávislý Venn–Abers interval spolehlivosti [p0, p1] pro pravděpodobnost shodného záhybu, konformní p-hodnota vůči negativní kalibrační množině a Learn-Then-Test prahy pro kontrolu FDR / FNR ≤ 10 %.",
+      },
       motifEbaZ: {
         title: "Průměrné EBA Z-skóre motivu",
         body: "Průměrná hodnota EBA Z-skóre podél diagonálního okna kandidátního motivu. Vyšší hodnota znamená výraznější kontextovou podobnost v prostoru jazykového modelu ESM-2.",
@@ -440,6 +469,8 @@ export const I18N = {
     modeEpitopeHint: "80-AA window (≥35%), exact 6/8-AA peptides, and epitope 3D RMSD",
     modeEnzymeLabel: "Enzyme mode (UniProt EC, Rhea & active sites)",
     modeEnzymeHint: "EC hierarchy depth (L0–L4), shared Rhea reactions, and catalytic-site 3D RMSD",
+    modeZeropLabel: "0p Cα & Conformal Calibration (Doudna lab)",
+    modeZeropHint: "Zero-parameter 0p Cα model (SCOPe40 P(Fold/Sfam)) + Venn–Abers interval & p-value",
     labelEpitopesA: "Epitopes on Protein A (1-based ranges)",
     labelMotifWindow: "Motif window length (AA)",
     labelPlmModel: "In-browser pLM model (ESM-2 ONNX)",
@@ -494,6 +525,10 @@ export const I18N = {
     kpiActLabel: "Active-site 3D RMSD",
     kpiActNone: "No UniProt active sites",
     kpiActSub: (cons: number, aligned: number, pct: number) => `${cons}/${aligned} conserved (${pct.toFixed(0)}%)`,
+    kpiZeropLabel: "0p Cα P(Fold) / SCOPe40",
+    kpiZeropSub: (sfamP: number, lddt: number, sw: number) => `Sfam ${(sfamP * 100).toFixed(1)}% • LDDT ${lddt.toFixed(2)} • ${sw.toFixed(0)}`,
+    kpiCprLabel: "Conformal P (Venn–Abers)",
+    kpiCprSub: (p0: number, p1: number, pval: number) => `[${p0.toFixed(2)}–${p1.toFixed(2)}] • p=${pval.toFixed(3)}`,
     ecMatchLabel: (level: number | null, topClassCode: string | null) => {
       if (level === null) return "Unannotated (EC missing for one or both proteins)";
       const names: Record<number, string> = {
@@ -651,6 +686,14 @@ export const I18N = {
       l4Act: "4. Enzyme (Active Sites)",
       m11Act: "Active-site 3D RMSD / AA conservation",
       i11Act: (aligned: number, total: number) => `Aligned ${aligned} of ${total} UniProt catalytic residues in A`,
+      l2Zerop: "2b. 0p Cα (Boger & Doudna)",
+      m12Zerop: "swrev3d / Cα LDDT / TM-path (0p alignment)",
+      i12Zerop: (foldP: number, sfamP: number, famP: number, passCrc: boolean) =>
+        `SCOPe40 SVA: Fold ${(foldP * 100).toFixed(1)}%, Sfam ${(sfamP * 100).toFixed(1)}%, Fam ${(famP * 100).toFixed(1)}% • CRC α=0.10: ${passCrc ? "PASS" : "below threshold"}`,
+      lCpr: "Conformal Calibration (CPR)",
+      m13Cpr: "Venn–Abers P(same fold) [p0–p1] / p-value",
+      i13Cpr: (passFdr: boolean, passFnr: boolean, lamFdr: number) =>
+        `${passFdr ? "HIGH-CONFIDENCE HIT (FDR ≤ 10%)" : passFnr ? "CANDIDATE HIT (FNR ≤ 10%)" : "Below threshold"} • λ_FDR=${Number.isFinite(lamFdr) ? lamFdr.toFixed(3) : "—"}`,
     },
 
     interp: {
@@ -675,9 +718,11 @@ export const I18N = {
       enzymeEcNote: (lbl: string) => `Enzyme EC: ${lbl}.`,
       enzymeActNote: (cons: number, aligned: number, rmsd: number) =>
         `Active-site geometry: ${cons}/${aligned} conserved residues (RMSD ${rmsd.toFixed(2)} Å).`,
+      zeropNote: (foldP: number, sfamP: number, cprP: number, pval: number) =>
+        `0p Cα SCOPe40: P(Fold)=${(foldP * 100).toFixed(1)}%, P(Sfam)=${(sfamP * 100).toFixed(1)}%; Conformal CPR P=${cprP.toFixed(3)} (p=${pval.toFixed(3)}).`,
     },
 
-    refsHeading: "Method & Database References (13 citations)",
+    refsHeading: "Method & Database References (16 citations)",
     refsHtml: `
       <div class="refs-grid">
         <div>
@@ -690,10 +735,13 @@ export const I18N = {
           </ul>
         </div>
         <div>
-          <h4>2. 3D Structure &amp; Protein Language Models</h4>
+          <h4>2. 3D Structure, 0p Cα, CPR &amp; pLM</h4>
           <ul>
             <li><strong>TM-align &amp; TM-score:</strong> Zhang, Y. &amp; Skolnick, J. (2005). <em>Nucleic Acids Res.</em>, 33(7), 2302–2309. <a href="https://doi.org/10.1093/nar/gki524" target="_blank" rel="noopener noreferrer">doi:10.1093/nar/gki524</a></li>
             <li><strong>TM-score ≥ 0.5 threshold:</strong> Xu, J. &amp; Zhang, Y. (2010). <em>Bioinformatics</em>, 26(7), 889–895. <a href="https://doi.org/10.1093/bioinformatics/btq066" target="_blank" rel="noopener noreferrer">doi:10.1093/bioinformatics/btq066</a></li>
+            <li><strong>0p (zero-parameter Cα alignment):</strong> Boger, R. S. &amp; Doudna, J. A. (2026). <em>bioRxiv</em>. <a href="https://doi.org/10.64898/2026.12.03.771265" target="_blank" rel="noopener noreferrer">doi:10.64898/2026.12.03.771265</a></li>
+            <li><strong>Conformal Protein Retrieval (CPR):</strong> Boger, R. S. et al. &amp; Doudna, J. A. (2025). <em>Nature Communications</em>, 16, 85. <a href="https://doi.org/10.1038/s41467-024-55676-y" target="_blank" rel="noopener noreferrer">doi:10.1038/s41467-024-55676-y</a></li>
+            <li><strong>Venn–Abers Predictors:</strong> Vovk, V. &amp; Petej, I. (2014). <em>UAI 2014</em>. <a href="https://arxiv.org/abs/1211.0025" target="_blank" rel="noopener noreferrer">arXiv:1211.0025</a></li>
             <li><strong>ESM-2:</strong> Lin, Z. et al. (2023). <em>Science</em>, 379(6637), 1123–1130. <a href="https://doi.org/10.1126/science.ade2574" target="_blank" rel="noopener noreferrer">doi:10.1126/science.ade2574</a></li>
             <li><strong>EBA Z-score:</strong> Pantolini, L. et al. (2024). <em>Bioinformatics</em>, 40(1), btad786. <a href="https://doi.org/10.1093/bioinformatics/btad786" target="_blank" rel="noopener noreferrer">doi:10.1093/bioinformatics/btad786</a></li>
           </ul>
@@ -758,6 +806,14 @@ export const I18N = {
       enzymeActiveSite: {
         title: "Active-Site 3D Geometry",
         body: "Cα RMSD (Å) and amino-acid conservation across UniProt-annotated catalytic/active-site residues after TM-align 3D superposition.",
+      },
+      zerop0p: {
+        title: "0p Zero-Parameter Cα Alignment (Boger & Doudna 2026)",
+        body: "Training-free 55D Cα-only geometric descriptors, affine Smith–Waterman with reverse-query decoy subtraction, and 3D rescoring swrev3d = max(0, fwd−rev)·√(LDDT·TM) calibrated on SCOPe40 SVA (Fold / Superfamily / Family probability) and Stage-2 CRC.",
+      },
+      conformalCpr: {
+        title: "Conformal Calibration (CPR / Venn–Abers, Doudna lab 2025)",
+        body: "Distribution-free Venn–Abers probability interval [p0, p1] for same-fold homology, finite-sample split conformal p-value against negatives, and Learn-Then-Test thresholds controlling FDR / FNR ≤ 10%.",
       },
       motifEbaZ: {
         title: "Motif Mean EBA Z-score",

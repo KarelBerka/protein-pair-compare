@@ -1,10 +1,12 @@
 import type {
+  ConformalLayerResult,
   EnzymeLayerResult,
   MotifRow,
   PlmLayerResult,
   ProteinData,
   SequenceLayerResult,
   StructureLayerResult,
+  ZeropLayerResult,
 } from "../bio/types";
 import { I18N, type ExplanationKey, type Lang } from "./i18n";
 
@@ -48,6 +50,8 @@ export interface SummaryRow {
 export interface SummaryDisplayOptions {
   includeEpitope?: boolean;
   enzymeRes?: EnzymeLayerResult | null;
+  zeropRes?: ZeropLayerResult | null;
+  conformalRes?: ConformalLayerResult | null;
 }
 
 export function buildSummaryRows(
@@ -62,6 +66,8 @@ export function buildSummaryRows(
   const pctSuffix = lang === "cs" ? " %" : "%";
   const includeEpitope = opts.includeEpitope ?? true;
   const enzymeRes = opts.enzymeRes ?? null;
+  const zeropRes = opts.zeropRes ?? null;
+  const conformalRes = opts.conformalRes ?? null;
 
   const rows: SummaryRow[] = [
     {
@@ -106,6 +112,31 @@ export function buildSummaryRows(
       tipKey: "rmsd3d",
     },
   );
+
+  if (zeropRes) {
+    rows.push({
+      layer: st.l2Zerop,
+      metric: st.m12Zerop,
+      value: `${zeropRes.swrev3d.toFixed(1)} / ${zeropRes.lddt.toFixed(3)} / ${zeropRes.tmPath.toFixed(3)} (${zeropRes.alnLen} AA)`,
+      interpretation: st.i12Zerop(
+        zeropRes.sva.fold.p,
+        zeropRes.sva.sfam.p,
+        zeropRes.sva.fam.p,
+        zeropRes.passesCrcSfam,
+      ),
+      tipKey: "zerop0p",
+    });
+  }
+
+  if (conformalRes) {
+    rows.push({
+      layer: st.lCpr,
+      metric: st.m13Cpr,
+      value: `${conformalRes.pCalibrated.toFixed(3)} [${conformalRes.p0.toFixed(3)}–${conformalRes.p1.toFixed(3)}] / p=${conformalRes.pValue.toFixed(4)}`,
+      interpretation: st.i13Cpr(conformalRes.passesFdr, conformalRes.passesFnr, conformalRes.lambdaFdr),
+      tipKey: "conformalCpr",
+    });
+  }
 
   if (plmRes) {
     const kindLabel =
@@ -222,6 +253,8 @@ export function buildInterpretation(
   const ti = tr.interp;
   const includeEpitope = opts.includeEpitope ?? true;
   const enzymeRes = opts.enzymeRes ?? null;
+  const zeropRes = opts.zeropRes ?? null;
+  const conformalRes = opts.conformalRes ?? null;
 
   let res: { badge: string; tone: "cryptic" | "family" | "plm" | "low"; text: string };
   if (includeEpitope && !seqRes.fao80.faoWho80aaPositive && structRes.tmMax >= 0.5) {
@@ -250,6 +283,13 @@ export function buildInterpretation(
     if (notes.length > 0) {
       res = { ...res, text: `${res.text} ${notes.join(" ")}` };
     }
+  }
+
+  if (zeropRes && conformalRes) {
+    res = {
+      ...res,
+      text: `${res.text} ${ti.zeropNote(zeropRes.sva.fold.p, zeropRes.sva.sfam.p, conformalRes.pCalibrated, conformalRes.pValue)}`,
+    };
   }
 
   return res;

@@ -11,6 +11,7 @@ results/
 *.png
 !docs/*.png
 *.csv
+!src/protein_pair_compare/data/*.csv
 *.html
 !web/index.html
 *.svg

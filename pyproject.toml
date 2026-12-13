@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "protein-pair-compare"
-version = "0.4.0"
-description = "Pairwise protein comparison across sequence, 3D structure (TM-align + DSSP + RSA), multi-backbone pLM embeddings + zero-shot ΔLLR (ESM-2 / ESM-C / ProstT5), and opt-in enzyme / CREEP functional comparison, with synchronized PDBe-KB and PDBe Mol* visualization."
+version = "0.5.0"
+description = "Pairwise protein comparison across sequence, 3D structure (TM-align + DSSP + RSA), zero-parameter 0p C-alpha alignment + SCOPe40 SVA/CRC, Conformal Protein Retrieval (CPR), multi-backbone pLM + zero-shot ΔLLR, opt-in ESM-IF1 3D inverse folding, and enzyme / CREEP comparison, with synchronized PDBe-KB and PDBe Mol* visualization."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
@@ -21,6 +21,10 @@ keywords = [
     "esm-c",
     "prostt5",
     "zero-shot",
+    "zerop",
+    "conformal-prediction",
+    "esm-if1",
+    "inverse-folding",
     "enzymes",
     "creep",
     "pdbe-kb",
@@ -62,6 +66,13 @@ colab = [
 viz = [
     "py3Dmol>=2.0",
 ]
+inverse-folding = [
+    "fair-esm>=2.0.0",
+    "torch>=2.0",
+    "torch-geometric>=2.3",
+    "biotite>=0.38",
+    "scipy>=1.10",
+]
 all = [
     "torch>=2.0",
     "transformers>=4.36",
@@ -84,6 +95,18 @@ Issues = "https://github.com/KarelBerka/protein-pair-compare/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/protein_pair_compare"]
+artifacts = [
+    "src/protein_pair_compare/data/*.csv",
+    "src/protein_pair_compare/data/*.json",
+    "src/protein_pair_compare/data/NOTICE.txt",
+]
+
+[tool.hatch.build.targets.sdist]
+artifacts = [
+    "src/protein_pair_compare/data/*.csv",
+    "src/protein_pair_compare/data/*.json",
+    "src/protein_pair_compare/data/NOTICE.txt",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

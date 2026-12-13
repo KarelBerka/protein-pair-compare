@@ -161,3 +161,74 @@ def test_batch_compare_api_no_plm(helix_pair_pdbs, ca_only_pdb):
     assert len(results) == 2
     assert "pLM EBA (norm.)" not in df.columns
     assert "FAO/WHO 80-AA (%)" not in df.columns
+
+
+def test_compare_and_cli_with_zerop_conformal_and_esm_if1(
+    helix_pair_pdbs, mock_esm_if1_env, tmp_path: Path, capsys
+):
+    path_a, path_b = helix_pair_pdbs
+    res = compare_proteins(
+        str(path_a),
+        str(path_b),
+        run_plm=False,
+        run_zerop=True,
+        zerop_aa_weight=1.4,
+        include_conformal=True,
+        conformal_metric="tm_max",
+        conformal_alpha=0.10,
+        run_esm_if1=True,
+    )
+    assert res.zerop_res is not None
+    assert res.conformal_res is not None
+    assert res.if1_res is not None
+    d = res.to_dict()
+    assert d["zerop"]["swrev3d"] > 200.0
+    assert d["zerop"]["sva"]["fold_p"] > 0.50
+    assert 0.0 <= d["conformal"]["p0"] <= d["conformal"]["p_calibrated"] <= d["conformal"]["p1"] <= 1.0
+    assert d["inverse_folding"]["n_substituted"] >= 2
+    assert not res.destabilizing_substitutions_df().empty
+    pr_cols = set(res.per_residue_df().columns)
+    assert {"zerop_cos_aligned", "zerop_cos_max", "esm_if1_dllr", "esm_if1_entropy_bits"} <= pr_cols
+
+    out_dir = tmp_path / "out_v05"
+    written = res.save_outputs(out_dir, save_plots=True, save_html=True, save_json=True)
+    assert "esm_if1_substitutions" in written and written["esm_if1_substitutions"].exists()
+    assert written["profile_1d_png"].exists()
+
+    # CLI flags --zerop --conformal --esm-if1
+    out_cli = tmp_path / "cli_v05"
+    rc = cli_main([
+        "compare",
+        str(path_a),
+        str(path_b),
+        "--no-plm",
+        "--zerop",
+        "--zerop-aa-weight",
+        "0.0",
+        "--conformal",
+        "--conformal-alpha",
+        "0.10",
+        "--esm-if1",
+        "--json",
+        "--out",
+        str(out_cli),
+    ])
+    assert rc == 0
+    cli_json = json.loads(capsys.readouterr().out)
+    assert cli_json["zerop"]["aa_weight"] == 0.0
+    assert "conformal" in cli_json
+    assert "inverse_folding" in cli_json
+    assert (out_cli / "esm_if1_substitutions.csv").exists()
+
+    # Batch API with run_zerop + include_conformal
+    bdf, _ = batch_compare(
+        str(path_a),
+        [str(path_b)],
+        run_plm=False,
+        run_zerop=True,
+        include_conformal=True,
+    )
+    assert "0p swrev3d" in bdf.columns
+    assert "0p P(Fold)" in bdf.columns
+    assert "CPR P(match)" in bdf.columns
+

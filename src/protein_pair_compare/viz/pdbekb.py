@@ -57,12 +57,18 @@ def build_pdbekb_payload(result: ComparisonResult) -> dict[str, Any]:
     struct_res = result.struct_res
     plm_res = result.plm_res
     enzyme_res = result.enzyme_res
+    zerop_res = result.zerop_res
+    if1_res = result.if1_res
+    conformal_res = result.conformal_res
     has_plm = plm_res is not None
     zs = plm_res.get("zero_shot") if has_plm else None
     has_zero_shot = zs is not None
     has_enzyme = enzyme_res is not None
     has_creep = bool(enzyme_res and enzyme_res.get("creep") is not None)
     has_allergen = bool(result.include_allergenicity and seq_res.get("fao_80") and seq_res.get("kmers"))
+    has_zerop = zerop_res is not None
+    has_if1 = if1_res is not None
+    has_conformal = conformal_res is not None
 
     family_labels = {"esm2": "ESM-2", "esmc": "ESM-C", "prostt5": "ProstT5"}
     plm_family_label = family_labels.get(plm_res.get("model_family", "esm2"), "pLM") if has_plm else None
@@ -205,6 +211,8 @@ def build_pdbekb_payload(result: ComparisonResult) -> dict[str, Any]:
         "seqGlobal": [_pair_label(seq_res["global_pair_b"], i) for i in range(la)],
         "seqLocal": [_pair_label(seq_res["local_pair_b"], i) for i in range(la)],
     }
+    if has_zerop:
+        pairs_map["zerop"] = [_pair_label(zerop_res["pair_b_1d"], i) for i in range(la)]
     if has_plm:
         pairs_map["plm"] = [_pair_label(plm_res["plm_pair_b"], i) for i in range(la)]
 
@@ -244,6 +252,23 @@ def build_pdbekb_payload(result: ComparisonResult) -> dict[str, Any]:
             "ecLabel": enzyme_res["ec"]["match_label"] if has_enzyme else None,
             "sharedRheaCount": len(enzyme_res["shared_rhea"]) if has_enzyme else None,
             "creepCos": _num_or_none(enzyme_res["creep"]["cosine_similarity"], 3) if has_creep else None,
+            "zeropSwrev3d": _num_or_none(zerop_res["swrev3d"], 1) if has_zerop else None,
+            "zeropLddt": _num_or_none(zerop_res["lddt"], 3) if has_zerop else None,
+            "zeropTmPath": _num_or_none(zerop_res["tm_path"], 3) if has_zerop else None,
+            "zeropFoldP": _num_or_none(zerop_res["sva"]["fold_p"], 3) if has_zerop else None,
+            "zeropSfamP": _num_or_none(zerop_res["sva"]["sfam_p"], 3) if has_zerop else None,
+            "zeropFamP": _num_or_none(zerop_res["sva"]["fam_p"], 3) if has_zerop else None,
+            "zeropCrcSfam": bool(zerop_res["passes_crc_sfam"]) if has_zerop else False,
+            "if1DeltaLl": _num_or_none(if1_res["delta_ll_b_on_a"], 3) if has_if1 else None,
+            "if1MeanDllr": _num_or_none(if1_res["mean_if1_dllr"], 2) if has_if1 else None,
+            "if1EncCos": _num_or_none(if1_res["encoder_global_cosine"], 3) if has_if1 else None,
+            "cprMetric": conformal_res["metric"] if has_conformal else None,
+            "cprProb": _num_or_none(conformal_res["p_calibrated"], 3) if has_conformal else None,
+            "cprP0": _num_or_none(conformal_res["p0"], 3) if has_conformal else None,
+            "cprP1": _num_or_none(conformal_res["p1"], 3) if has_conformal else None,
+            "cprPval": _num_or_none(conformal_res["p_value"], 4) if has_conformal else None,
+            "cprFdr": bool(conformal_res["passes_fdr"]) if has_conformal else False,
+            "cprFnr": bool(conformal_res["passes_fnr"]) if has_conformal else False,
         },
         "flags": {
             "hasPlm": has_plm,
@@ -252,6 +277,9 @@ def build_pdbekb_payload(result: ComparisonResult) -> dict[str, Any]:
             "hasActiveSites": has_active_sites,
             "hasCreep": has_creep,
             "hasAllergen": has_allergen,
+            "hasZerop": has_zerop,
+            "hasIf1": has_if1,
+            "hasConformal": has_conformal,
             "hasRsa": has_rsa,
             "hasSs": has_ss,
             "hasRegions": len(reg_spans) > 0,
@@ -280,6 +308,10 @@ def build_pdbekb_payload(result: ComparisonResult) -> dict[str, Any]:
             "cosMax": [_num_or_none(x, 3) for x in cos_row_max] if cos_row_max is not None else None,
             "zsDllr": [_num_or_none(x, 2) for x in zs["dllr_1d"][:la]] if has_zero_shot else None,
             "zsEntropy": [_num_or_none(x, 2) for x in zs["entropy_1d"][:la]] if has_zero_shot else None,
+            "zeropCosAligned": [_num_or_none(x, 3) for x in zerop_res["cos_aligned_1d"][:la]] if has_zerop else None,
+            "zeropCosMax": [_num_or_none(x, 3) for x in zerop_res["cos_max_1d"][:la]] if has_zerop else None,
+            "if1Dllr": [_num_or_none(x, 2) for x in if1_res["if1_dllr_1d"][:la]] if has_if1 else None,
+            "if1Entropy": [_num_or_none(x, 2) for x in if1_res["if1_entropy_1d"][:la]] if has_if1 else None,
             "consSeq": [_num_or_none(x, 3) for x in seq_norm],
             "consStruct": [_num_or_none(x, 3) for x in struct_norm],
             "consPlm": [_num_or_none(x, 3) for x in plm_norm] if plm_norm is not None else None,
@@ -301,7 +333,18 @@ def build_pdbekb_widget_html(
     data_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
     header_display = "display:none;" if hide_header else ""
     plm_fam = payload["summary"].get("plmFamily") or "pLM"
+    zerop_option = '<option value="zerop">0p (Cα geometry)</option>' if payload["flags"]["hasZerop"] else ""
     plm_option = f'<option value="plm">pLM ({plm_fam} EBA)</option>' if payload["flags"]["hasPlm"] else ""
+    zerop_legend = (
+        '<span><i class="pk-swatch" style="background:#0891b2;"></i>0p Cα cosine</span>'
+        if payload["flags"]["hasZerop"]
+        else ""
+    )
+    if1_legend = (
+        '<span><i class="pk-swatch" style="background:#b91c1c;"></i>ESM-IF1 3D ΔLLR (≤−2)</span>'
+        if payload["flags"]["hasIf1"]
+        else ""
+    )
     plm_legend = (
         '<span><i class="pk-swatch" style="background:#9333ea;"></i>pLM EBA Z</span>'
         if payload["flags"]["hasPlm"]
@@ -530,6 +573,7 @@ def build_pdbekb_widget_html(
     <label style="color:#475569;">Pairing B:</label>
     <select class="pk-select" data-role="pair-mode">
       <option value="tm">TM-align (3D)</option>
+      {zerop_option}
       {plm_option}
       <option value="seqGlobal">Sequence (global)</option>
       <option value="seqLocal">Sequence (local SW)</option>
@@ -558,6 +602,8 @@ def build_pdbekb_widget_html(
     <span><i class="pk-swatch" style="background:#ffdb13;"></i>50–70</span>
     <span><i class="pk-swatch" style="background:#ff7d45;"></i>&lt;50</span>
     <span><i class="pk-swatch" style="background:#16a34a;"></i>3D proximity</span>
+    {zerop_legend}
+    {if1_legend}
     {plm_legend}
     {zs_legend}
   </div>
@@ -608,6 +654,9 @@ def build_pdbekb_widget_html(
     {{ txt: `Seq. identity: ${{s.seqIdent}}%`, cls: "" }},
     ...(DATA.flags.hasAllergen ? [{{ txt: `FAO/WHO 80-AA: ${{s.fao80}}%`, cls: s.faoPos ? "pos" : "" }}] : []),
     {{ txt: `TM-score: ${{s.tmMax}} (RMSD ${{s.rmsd}} Å)`, cls: s.tmMax >= 0.5 ? "good" : "" }},
+    ...(DATA.flags.hasZerop && s.zeropFoldP !== null ? [{{ txt: `0p P(Fold): ${{s.zeropFoldP}} (Sfam: ${{s.zeropSfamP}})`, cls: (s.zeropSfamP ?? 0) >= 0.5 ? "good" : "" }}] : []),
+    ...(DATA.flags.hasIf1 && s.if1DeltaLl !== null ? [{{ txt: `ESM-IF1 ΔLL: ${{s.if1DeltaLl}}`, cls: s.if1DeltaLl <= -0.5 ? "pos" : "good" }}] : []),
+    ...(DATA.flags.hasConformal && s.cprProb !== null ? [{{ txt: `CPR P: ${{s.cprProb}} [${{s.cprP0}}–${{s.cprP1}}]`, cls: s.cprFdr ? "good" : (s.cprFnr ? "pos" : "") }}] : []),
     ...(DATA.flags.hasPlm ? [{{ txt: `${{s.plmFamily || "pLM"}} EBA Z: ${{s.ebaMean}}`, cls: s.ebaMean >= 2.0 ? "good" : "" }}] : []),
     ...(DATA.flags.hasZeroShot && s.zsMeanDllr !== null ? [{{ txt: `Mean ΔLLR: ${{s.zsMeanDllr}}`, cls: s.zsMeanDllr <= -2.0 ? "pos" : "" }}] : []),
     ...(DATA.flags.hasEnzyme && s.ecLevel !== null ? [{{ txt: `EC match: L${{s.ecLevel}}/4`, cls: s.ecLevel >= 3 ? "good" : "" }}] : []),
@@ -714,11 +763,13 @@ def build_pdbekb_widget_html(
     }},
     {{
       id: "sec_3d",
-      title: "2. 3D Structural Similarity (TM-align)",
+      title: `2. 3D Structural Similarity (${{["TM-align", ...(DATA.flags.hasZerop ? ["0p Cα"] : []), ...(DATA.flags.hasIf1 ? ["ESM-IF1"] : [])].join(" / ")}})`,
       tracks: [
         {{ id: "sim3d", name: "3D Cα Proximity", meta: "1 / (1 + (d/5)²)  •  dashed = nearest Cα", h: 46 }},
         {{ id: "dist3d", name: "Cα Distance (Å)", meta: "Heatmap strip (≤2 Å teal → >8 Å coral)", h: 22 }},
         {{ id: "tm_blocks", name: "TM-align Aligned Blocks", meta: `${{DATA.tracks.tmSpans.length}} structural blocks`, h: 24 }},
+        ...(DATA.flags.hasZerop ? [{{ id: "zerop_cos", name: "0p Cα Descriptor Cosine", meta: "55D ca_reflect (bars = 0p pair, line = max in B)", h: 42 }}] : []),
+        ...(DATA.flags.hasIf1 ? [{{ id: "if1_dllr", name: "3D Inverse Folding (ESM-IF1 ΔLLR)", meta: "Backbone-conditioned substitution impact (dashed = −2)", h: 48 }}] : []),
       ],
     }},
     ...(DATA.flags.hasPlm ? [{{
@@ -950,7 +1001,7 @@ def build_pdbekb_widget_html(
     const rw = resWidth();
     const s = state.viewStart, e = state.viewEnd;
 
-    if (["rsa", "blosum", "win_ident", "sim3d", "eba", "zs_dllr"].includes(tid)) {{
+    if (["rsa", "blosum", "win_ident", "sim3d", "zerop_cos", "if1_dllr", "eba", "zs_dllr"].includes(tid)) {{
       DATA.tracks.regions.forEach(reg => {{
         const es = Math.max(s, reg.start), ee = Math.min(e, reg.end);
         if (es <= ee) {{
@@ -1131,6 +1182,58 @@ def build_pdbekb_widget_html(
         elSvg("rect", {{ x, y: 6, width: w, height: h - 12, rx: 3, fill: "#15803d", opacity: 0.85 }}, svg);
       }});
     }}
+    else if (tid === "zerop_cos" && DATA.flags.hasZerop) {{
+      const zMax = DATA.tracks.zeropCosMax;
+      const zAln = DATA.tracks.zeropCosAligned;
+      const yMin = -0.2, yMax = 1.0;
+      const mapY = (val) => h - 4 - ((Math.max(yMin, Math.min(yMax, val)) - yMin) / (yMax - yMin)) * (h - 8);
+      const y0 = mapY(0.0);
+      elSvg("line", {{ x1: 0, y1: y0, x2: W, y2: y0, stroke: "#cbd5e1", "stroke-width": 0.9 }}, svg);
+      elSvg("line", {{ x1: 0, y1: mapY(0.5), x2: W, y2: mapY(0.5), stroke: "#67e8f9", "stroke-dasharray": "3,3", "stroke-width": 1 }}, svg);
+      let maxD = "";
+      for (let i = s; i <= e; i++) {{
+        const x = idxToX(i) + rw * 0.5;
+        const y = mapY(zMax[i] ?? 0);
+        maxD += (i === s ? "M" : "L") + `${{x.toFixed(1)}},${{y.toFixed(1)}} `;
+      }}
+      elSvg("path", {{ d: maxD, fill: "none", stroke: "#22d3ee", "stroke-width": 1.3 }}, svg);
+      for (let i = s; i <= e; i++) {{
+        const v = zAln[i];
+        if (v === null || v === undefined) continue;
+        const yv = mapY(v);
+        if (v >= 0) {{
+          elSvg("rect", {{ x: idxToX(i), y: yv, width: Math.max(0.9, rw - 0.25), height: Math.max(1, y0 - yv), fill: "#0891b2", opacity: 0.82 }}, svg);
+        }} else {{
+          elSvg("rect", {{ x: idxToX(i), y: y0, width: Math.max(0.9, rw - 0.25), height: Math.max(1, yv - y0), fill: "#cbd5e1", opacity: 0.78 }}, svg);
+        }}
+      }}
+    }}
+    else if (tid === "if1_dllr" && DATA.flags.hasIf1) {{
+      const dllrArr = DATA.tracks.if1Dllr;
+      const yMin = -8.0, yMax = 4.0;
+      const mapY = (val) => h - 4 - ((Math.max(yMin, Math.min(yMax, val)) - yMin) / (yMax - yMin)) * (h - 8);
+      const y0 = mapY(0.0);
+      elSvg("line", {{ x1: 0, y1: y0, x2: W, y2: y0, stroke: "#94a3b8", "stroke-width": 1 }}, svg);
+      elSvg("line", {{ x1: 0, y1: mapY(-2.0), x2: W, y2: mapY(-2.0), stroke: "#ef4444", "stroke-dasharray": "4,3", "stroke-width": 1 }}, svg);
+      elSvg("line", {{ x1: 0, y1: mapY(-4.0), x2: W, y2: mapY(-4.0), stroke: "#b91c1c", "stroke-dasharray": "2,3", "stroke-width": 0.8, opacity: 0.7 }}, svg);
+      for (let i = s; i <= e; i++) {{
+        const v = dllrArr[i];
+        if (v === null || v === undefined) continue;
+        const x = idxToX(i);
+        const bw = Math.max(1.0, rw - 0.25);
+        if (v === 0) {{
+          elSvg("rect", {{ x, y: y0 - 0.8, width: bw, height: 1.6, fill: "#cbd5e1" }}, svg);
+        }} else if (v < 0) {{
+          const yv = mapY(v);
+          const col = v <= -4.0 ? "#b91c1c" : (v <= -2.0 ? "#ef4444" : "#fca5a5");
+          elSvg("rect", {{ x, y: y0, width: bw, height: Math.max(1.2, yv - y0), fill: col, opacity: 0.9 }}, svg);
+        }} else {{
+          const yv = mapY(v);
+          const col = v >= 1.0 ? "#16a34a" : "#86efac";
+          elSvg("rect", {{ x, y: yv, width: bw, height: Math.max(1.2, y0 - yv), fill: col, opacity: 0.88 }}, svg);
+        }}
+      }}
+    }}
     else if (tid === "eba" && DATA.flags.hasPlm) {{
       const eMaxArr = DATA.tracks.ebaMax;
       const eAlnArr = DATA.tracks.ebaAligned;
@@ -1276,6 +1379,7 @@ def build_pdbekb_widget_html(
     const hitKmer = DATA.flags.hasAllergen ? DATA.tracks.kmers.find(k => idx >= k.start && idx <= k.end) : null;
 
     const pTm = DATA.pairs.tm[idx];
+    const pZerop = DATA.flags.hasZerop ? DATA.pairs.zerop[idx] : null;
     const pPlm = DATA.flags.hasPlm ? DATA.pairs.plm[idx] : null;
     const pSeq = DATA.pairs.seqGlobal[idx];
 
@@ -1283,6 +1387,25 @@ def build_pdbekb_widget_html(
     const distN = DATA.tracks.distNearest[idx];
     const bG = DATA.tracks.blosumGlobal[idx];
     const winI = DATA.tracks.winIdent[idx];
+
+    let structExtraRows = "";
+    if (DATA.flags.hasZerop) {{
+      const zCosA = DATA.tracks.zeropCosAligned[idx];
+      const zCosM = DATA.tracks.zeropCosMax[idx];
+      structExtraRows += `
+        <span class="pk-tt-k">0p Cα pair:</span><span class="pk-tt-v">${{formatPairShort(pZerop)}}</span>
+        <span class="pk-tt-k">0p Cα cosine:</span><span class="pk-tt-v">${{zCosA !== null ? zCosA : "—"}} (max in B: ${{zCosM}})</span>
+      `;
+    }}
+    if (DATA.flags.hasIf1) {{
+      const if1D = DATA.tracks.if1Dllr[idx];
+      const if1E = DATA.tracks.if1Entropy[idx];
+      const if1Tag = if1D === null ? "unaligned" : (if1D === 0 ? "0.00 (identical)" : (if1D <= -4 ? `${{if1D}} (strongly destabilizing)` : (if1D <= -2 ? `${{if1D}} (destabilizing)` : (if1D >= 1 ? `+${{if1D}} (stabilizing)` : String(if1D)))));
+      structExtraRows += `
+        <span class="pk-tt-k">ESM-IF1 3D ΔLLR:</span><span class="pk-tt-v">${{if1Tag}}</span>
+        <span class="pk-tt-k">3D site entropy:</span><span class="pk-tt-v">${{if1E !== null ? if1E + " bits" : "—"}}</span>
+      `;
+    }}
 
     let plmRows = "";
     if (DATA.flags.hasPlm) {{
@@ -1320,6 +1443,7 @@ def build_pdbekb_widget_html(
         <span class="pk-tt-k">Local identity (11 AA):</span><span class="pk-tt-v">${{winI ?? 0}}%</span>
         <span class="pk-tt-k">3D pair (TM-align):</span><span class="pk-tt-v">${{formatPairShort(pTm)}}</span>
         <span class="pk-tt-k">3D Cα distance:</span><span class="pk-tt-v">${{dist !== null ? dist + " Å" : "unaligned"}} (nearest ${{distN}} Å)</span>
+        ${{structExtraRows}}
         ${{plmRows}}
         ${{hitMotifs ? `<span class="pk-tt-k">Top pLM motif:</span><span class="pk-tt-v">${{hitMotifs}}</span>` : ""}}
         ${{hitKmer ? `<span class="pk-tt-k">Exact peptide:</span><span class="pk-tt-v">${{hitKmer.peptide}} (${{hitKmer.len}} AA)</span>` : ""}}
@@ -1386,6 +1510,12 @@ def build_pdbekb_widget_html(
     const dist = DATA.tracks.distAligned[idx];
     const bG = DATA.tracks.blosumGlobal[idx];
     const pTm = DATA.pairs.tm[idx];
+    const zeropPill = DATA.flags.hasZerop
+      ? `<span class="pk-insp-pill">0p Cα: ${{DATA.pairs.zerop[idx] ? formatPairShort(DATA.pairs.zerop[idx]) : "—"}} • cos=${{DATA.tracks.zeropCosAligned[idx] ?? DATA.tracks.zeropCosMax[idx]}}</span>`
+      : "";
+    const if1Pill = DATA.flags.hasIf1
+      ? `<span class="pk-insp-pill">ESM-IF1 ΔLLR: ${{DATA.tracks.if1Dllr[idx] !== null ? DATA.tracks.if1Dllr[idx] : "—"}}</span>`
+      : "";
     const plmPill = DATA.flags.hasPlm
       ? `<span class="pk-insp-pill">pLM: ${{DATA.pairs.plm[idx] ? formatPairShort(DATA.pairs.plm[idx]) : "—"}} • EBA Z=${{DATA.tracks.ebaAligned[idx] ?? DATA.tracks.ebaMax[idx]}}</span>`
       : "";
@@ -1400,6 +1530,8 @@ def build_pdbekb_widget_html(
         ${{rsa !== null ? `<span class="pk-insp-pill">RSA: ${{rsa}}%</span>` : ""}}
         <span class="pk-insp-pill">BLOSUM62: ${{bG ?? "—"}}</span>
         <span class="pk-insp-pill">3D: ${{pTm ? formatPairShort(pTm) + " (" + dist + " Å)" : "unaligned"}}</span>
+        ${{zeropPill}}
+        ${{if1Pill}}
         ${{plmPill}}
         ${{zsPill}}
       </div>
@@ -1676,7 +1808,7 @@ def build_pdbekb_widget_html(
     getPairMode() {{ return state.pairMode; }},
     findIdxByResnumA(rn) {{ return DATA.protA.resnums.indexOf(rn); }},
     findIdxByResnumB(rn) {{
-      const modes = [state.pairMode, "tm", "seqGlobal"];
+      const modes = [state.pairMode, "tm", "zerop", "seqGlobal"];
       for (const m of modes) {{
         const arr = DATA.pairs[m];
         if (!arr) continue;

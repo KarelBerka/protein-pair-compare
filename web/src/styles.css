@@ -12,6 +12,7 @@
   --plm-color: #7c3aed;
   --epi-color: #dc2626;
   --enz-color: #d97706;
+  --zerop-color: #0891b2;
 }
 
 * {
@@ -236,7 +237,7 @@ code {
 .mode-switches {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 10px;
 }
 
@@ -288,6 +289,12 @@ code {
   border-color: #f59e0b;
   background: #fffbeb;
   box-shadow: 0 1px 4px rgba(217, 119, 6, 0.14);
+}
+
+.mode-pill-zerop:has(input:checked) {
+  border-color: #0891b2;
+  background: #ecfeff;
+  box-shadow: 0 1px 4px rgba(8, 145, 178, 0.14);
 }
 
 label {
