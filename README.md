@@ -33,10 +33,10 @@ Accepts any **UniProt Accession** (AlphaFold DB), **RCSB PDB ID + chain** (`1MBN
 5. **Opt-in Enzyme & Catalytic Similarity Layer (`--enzyme` / `--enzyme-creep`):**
    - `--enzyme` (lightweight, works even with `--no-plm`): UniProt **EC hierarchy** match depth (`L0`–`L4`), shared **Rhea** reaction IDs, automatic UniProt **Active site** 3D RMSD & catalytic residue conservation, plus clickable **Active Sites (UniProt)** tracks in PDBe-KB & Mol\*.
    - `--enzyme-creep` (implies `--enzyme`): Frances Arnold lab's pretrained **CREEP** contrastive reaction-enzyme encoder (`jsunn-y/CARE_pretrained`, Yang, Yue & Arnold, NeurIPS 2024) computing 256-dim reaction-aligned cosine similarity directly from sequence.
-6. **Interactive Visualizations & Publication Exports:**
-   - **Unified HTML report (`report_pdbe_kb_molstar.html`):** PDBe Mol\* 3D superposition bi-directionally synchronized with the PDBe-KB sequence & feature viewer (hover/click sync, **`Color by ΔLLR`**, **`Color by ESM-IF1`**, **0p Cα descriptor cosine** track, **Focus Active Sites**, SVG export).
-   - **Standalone sequence widget (`sequence_viewer_pdbe_kb.html`):** zero-CDN self-contained HTML/SVG/JS viewer (also rendered inline in Colab/Jupyter).
-   - Lightweight full-atom `py3Dmol` helper for Colab/Jupyter and 300-DPI Matplotlib figures (`comparison_matrices.png`, `comparison_1d_profile.png`, `batch_similarity_map.png`).
+6. **Interactive Visualizations & Publication Exports (Threshold-Colored, Both Protein A & B Axes):**
+   - **Unified HTML report (`report_pdbe_kb_molstar.html`):** PDBe Mol\* 3D superposition bi-directionally synchronized with threshold-colored PDBe-KB sequence & feature viewers along **both Protein A and Protein B** (hover/click sync, **`Color by ΔLLR`**, **`Color by ESM-IF1`**, **0p Cα descriptor cosine** track, **Focus Active Sites**, SVG export).
+   - **Standalone sequence widget (`sequence_viewer_pdbe_kb.html`):** zero-CDN self-contained HTML/SVG/JS viewer supporting `reference="A"` or `reference="B"` (also rendered inline in Colab/Jupyter).
+   - Lightweight full-atom `py3Dmol` helper for Colab/Jupyter and 300-DPI Matplotlib figures (`comparison_matrices.png`, threshold-colored `comparison_1d_profile.png` & `comparison_1d_profile_B.png`, `batch_similarity_map.png`).
 
 ---
 
@@ -173,11 +173,11 @@ result.save_outputs("results/myoglobin_vs_hbb", save_json=True)
 | `report_pdbe_kb_molstar.html` | Unified interactive **PDBe Mol\* + PDBe-KB** bi-directionally synchronized HTML report |
 | `sequence_viewer_pdbe_kb.html` | Self-contained offline **PDBe-KB (ProtVista/Nightingale)-style** sequence & feature viewer (with SVG export) |
 | `metrics_summary.csv` / `summary.json` | Summary metrics across all enabled layers |
-| `per_residue_profile.csv` | Full per-residue metrics along reference Protein A (SS, RSA %, pLDDT, BLOSUM62, 3D distance, EBA Z, $\Delta\text{LLR}$, entropy, active sites) |
+| `per_residue_profile.csv` & `per_residue_profile_B.csv` | Full per-residue metrics along Protein A and symmetrically along Protein B (SS, RSA %, pLDDT, BLOSUM62, 3D distance, 0p Cα cosine, EBA Z, $\Delta\text{LLR}$, active sites) |
 | `candidate_motifs.csv` | Top-5 shared pLM motifs with EBA Z-score, 3D distance, sequence identity, and mean RSA % (when pLM enabled) |
 | `disruptive_substitutions.csv` | Top-10 most disruptive zero-shot substitutions ranked by $\Delta\text{LLR}$ with site entropy, 3D distance, and RSA % (when MLM zero-shot enabled) |
 | `esm_if1_substitutions.csv` | Top-10 most structurally destabilizing substitutions ranked by 3D backbone-conditioned `ESM-IF1 ΔLLR` (when `--esm-if1` enabled) |
-| `comparison_matrices.png` & `comparison_1d_profile.png` | Publication-ready 300-DPI Matplotlib figures |
+| `comparison_matrices.png`, `comparison_1d_profile.png` & `comparison_1d_profile_B.png` | Publication-ready 300-DPI Matplotlib figures (1D profiles for both Protein A and Protein B with similarity-threshold color coding) |
 | `batch_comparison.csv` & `batch_similarity_map.png` | Batch `1 vs. N` screening table and similarity landscape plot |
 
 ---

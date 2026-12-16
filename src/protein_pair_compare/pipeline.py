@@ -376,6 +376,53 @@ class ComparisonResult:
                 cols["zs_entropy_bits"] = np.round(zs["entropy_1d"][:la], 3)
         return pd.DataFrame(cols)
 
+    def per_residue_b_df(self) -> pd.DataFrame:
+        """Return a per-residue profile DataFrame along target Protein B (comparison vs. Protein A)."""
+        lb = len(self.prot_b["seq"])
+        cols: dict[str, Any] = {
+            "resnum_B": self.prot_b["resnums"],
+            "aa_B": list(self.prot_b["seq"]),
+            "ss_B": list(self.prot_b["ss"]),
+            "rsa_B_pct": np.round(self.prot_b["rsa"], 1),
+            "plddt_or_bfactor_B": np.round(self.prot_b["plddt"], 1),
+            "blosum62_global": np.round(self.seq_res["global_blosum_1d_b"][:lb], 2),
+            "blosum62_local": np.round(self.seq_res["local_blosum_1d_b"][:lb], 2),
+            "seq_ident_11aa_pct": np.round(self.seq_res["local_win_ident_1d_b"][:lb], 1),
+            "tm_dist_A": np.round(self.struct_res["aligned_dist_1d_b"][:lb], 2),
+            "nearest_ca_dist_A": np.round(self.struct_res["nearest_dist_1d_b"][:lb], 2),
+        }
+        if self.highlight_regions_a:
+            mapped_b = {
+                int(self.prot_b["resnums"][j])
+                for i, j in self.struct_res["aligned_pairs"]
+                if int(self.prot_a["resnums"][i]) in self.highlight_regions_a
+            }
+            cols["aligned_to_highlighted_region_A"] = [int(rn) in mapped_b for rn in self.prot_b["resnums"]]
+        if self.enzyme_res is not None and self.prot_b.get("active_sites"):
+            act_set_b: set[int] = set()
+            for site in self.prot_b["active_sites"]:
+                for rn in range(int(site["start"]), int(site.get("end", site["start"])) + 1):
+                    act_set_b.add(rn)
+            cols["is_active_site_B"] = [int(rn) in act_set_b for rn in self.prot_b["resnums"]]
+        if self.zerop_res is not None:
+            cols["zerop_cos_aligned"] = np.round(self.zerop_res["cos_aligned_1d_b"][:lb], 3)
+            cols["zerop_cos_max"] = np.round(self.zerop_res["cos_max_1d_b"][:lb], 3)
+        if self.plm_res is not None:
+            lb_p = min(lb, self.plm_res["eba_matrix"].shape[1])
+            eba_aln = np.full(lb, np.nan, dtype=float)
+            eba_max = np.full(lb, np.nan, dtype=float)
+            cos_aln = np.full(lb, np.nan, dtype=float)
+            cos_max = np.full(lb, np.nan, dtype=float)
+            eba_aln[:lb_p] = self.plm_res["plm_eba_aligned_1d_b"][:lb_p]
+            eba_max[:lb_p] = np.max(self.plm_res["eba_matrix"][:, :lb_p], axis=0)
+            cos_aln[:lb_p] = self.plm_res["plm_cos_aligned_1d_b"][:lb_p]
+            cos_max[:lb_p] = np.max(self.plm_res["cos_matrix"][:, :lb_p], axis=0)
+            cols["plm_eba_aligned"] = np.round(eba_aln, 3)
+            cols["plm_eba_max"] = np.round(eba_max, 3)
+            cols["plm_cos_aligned"] = np.round(cos_aln, 3)
+            cols["plm_cos_max"] = np.round(cos_max, 3)
+        return pd.DataFrame(cols)
+
     def interpretation(self) -> str:
         """Return a concise high-level scientific interpretation of the pair."""
         seq_ident = self.seq_res["global_identity_minlen_pct"]
@@ -689,6 +736,10 @@ class ComparisonResult:
         self.per_residue_df().to_csv(p_prof, index=False, encoding="utf-8-sig")
         written["per_residue_profile"] = p_prof
 
+        p_prof_b = odir / "per_residue_profile_B.csv"
+        self.per_residue_b_df().to_csv(p_prof_b, index=False, encoding="utf-8-sig")
+        written["per_residue_profile_b"] = p_prof_b
+
         if self.plm_res is not None:
             p_mot = odir / "candidate_motifs.csv"
             self.motifs_df().to_csv(p_mot, index=False, encoding="utf-8-sig")
@@ -733,9 +784,14 @@ class ComparisonResult:
             written["matrices_png"] = p_mat
 
             p_1d = odir / "comparison_1d_profile.png"
-            fig_1d = plot_1d_profile(self, save_path=p_1d, show=False)
+            fig_1d = plot_1d_profile(self, reference="A", save_path=p_1d, show=False)
             plt.close(fig_1d)
             written["profile_1d_png"] = p_1d
+
+            p_1d_b = odir / "comparison_1d_profile_B.png"
+            fig_1d_b = plot_1d_profile(self, reference="B", save_path=p_1d_b, show=False)
+            plt.close(fig_1d_b)
+            written["profile_1d_b_png"] = p_1d_b
 
         return written
 

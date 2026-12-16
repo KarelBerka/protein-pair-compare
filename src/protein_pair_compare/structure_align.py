@@ -71,13 +71,19 @@ def compute_structure_layer(
         matches = sum(1 for i, j in aligned_pairs if prot_a["seq"][i] == prot_b["seq"][j])
         struct_ident_pct = 100.0 * matches / len(aligned_pairs)
 
-    la = len(prot_a["seq"])
+    la, lb = len(prot_a["seq"]), len(prot_b["seq"])
     aligned_dist_1d = np.full(la, np.nan, dtype=float)
     aligned_pair_b = np.full(la, -1, dtype=int)
+    aligned_dist_1d_b = np.full(lb, np.nan, dtype=float)
+    aligned_pair_a = np.full(lb, -1, dtype=int)
     for i, j in aligned_pairs:
-        aligned_dist_1d[i] = dist_matrix[i, j]
+        d = dist_matrix[i, j]
+        aligned_dist_1d[i] = d
         aligned_pair_b[i] = j
+        aligned_dist_1d_b[j] = d
+        aligned_pair_a[j] = i
     nearest_dist_1d = np.min(dist_matrix, axis=1)
+    nearest_dist_1d_b = np.min(dist_matrix, axis=0)
 
     region_stats = None
     if highlight_regions_a:
@@ -118,5 +124,8 @@ def compute_structure_layer(
         "aligned_dist_1d": aligned_dist_1d,
         "aligned_pair_b": aligned_pair_b,
         "nearest_dist_1d": nearest_dist_1d,
+        "aligned_dist_1d_b": aligned_dist_1d_b,
+        "aligned_pair_a": aligned_pair_a,
+        "nearest_dist_1d_b": nearest_dist_1d_b,
         "region_stats": region_stats,
     }

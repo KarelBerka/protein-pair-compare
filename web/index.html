@@ -154,6 +154,7 @@
           <div id="protein-info-grid" class="info-grid"></div>
           <div id="interpretation-banner" class="interpretation-banner"></div>
           <div id="kpi-grid" class="kpi-grid"></div>
+          <div id="threshold-legend" class="threshold-legend"></div>
         </section>
 
         <section class="card">
@@ -238,14 +239,28 @@
         <section class="card">
           <div class="card-header-row">
             <div>
-              <h2 id="sec-profile-heading">7. 1D Similarity Profile Along Protein A</h2>
-              <p id="sec-profile-hint" class="hint">Gold shaded bands mark known Protein A epitopes; dashed line on pLM marks the Z = 2.0 reference threshold.</p>
+              <h2 id="sec-profile-heading">7. 1D Similarity Profile Along Protein A (vs. Protein B)</h2>
+              <p id="sec-profile-hint" class="hint">Line colors &amp; bands reflect each metric's similarity thresholds (green = high, amber = moderate/twilight, red = low). Gold bands mark Protein A epitopes.</p>
             </div>
-            <button id="download-profile-btn" type="button" class="btn btn-small">Download PNG (comparison_1d_profile.png)</button>
+            <button id="download-profile-btn" type="button" class="btn btn-small">Download PNG (comparison_1d_profile_A.png)</button>
           </div>
           <div class="canvas-wrap">
             <canvas id="profile-canvas"></canvas>
             <div id="profile-tooltip" class="canvas-tooltip"></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header-row">
+            <div>
+              <h2 id="sec-profile-b-heading">8. 1D Similarity Profile Along Protein B (Comparison vs. Protein A)</h2>
+              <p id="sec-profile-b-hint" class="hint">Symmetric per-residue view along Protein B's sequence axis against Protein A, colored by similarity thresholds. Gold bands show TM-aligned Protein A epitopes; dashed amber lines show Protein B UniProt active sites.</p>
+            </div>
+            <button id="download-profile-b-btn" type="button" class="btn btn-small">Download PNG (comparison_1d_profile_B.png)</button>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="profile-b-canvas"></canvas>
+            <div id="profile-b-tooltip" class="canvas-tooltip"></div>
           </div>
         </section>
       </div>

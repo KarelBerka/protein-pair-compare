@@ -67,13 +67,22 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
     """Build a standalone HTML report pairing PDBe Mol* (3D) with the PDBe-KB sequence viewer (bi-directional sync)."""
     uid = "ppc_rep_" + uuid.uuid4().hex[:8]
     seq_widget_id = f"{uid}_seq"
+    seq_b_widget_id = f"{uid}_seq_b"
 
-    payload = build_pdbekb_payload(result)
+    payload = build_pdbekb_payload(result, reference="A")
     seq_fragment = build_pdbekb_widget_html(
         result,
         standalone=False,
         widget_id=seq_widget_id,
         hide_header=True,
+        reference="A",
+    )
+    seq_b_fragment = build_pdbekb_widget_html(
+        result,
+        standalone=False,
+        widget_id=seq_b_widget_id,
+        hide_header=True,
+        reference="B",
     )
     combined_pdb = build_combined_superposed_pdb(result.prot_a, result.prot_b, result.struct_res)
     pdb_json = json.dumps(combined_pdb).replace("</", "<\\/")
@@ -122,39 +131,50 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
     mol_meta_json = json.dumps(mol_meta, ensure_ascii=False).replace("</", "<\\/")
 
     summary = payload["summary"]
+    seq_cls = "ppc-badge good" if summary["seqIdent"] >= 35 else ("ppc-badge warn" if summary["seqIdent"] >= 20 else "ppc-badge low")
     badges_html = [
-        f'<span class="ppc-badge">Seq. identity: {summary["seqIdent"]}%</span>',
+        f'<span class="{seq_cls}">Seq. identity: {summary["seqIdent"]}%</span>',
     ]
     if payload["flags"]["hasAllergen"]:
-        cls = "ppc-badge pos" if summary["faoPos"] else "ppc-badge"
+        fao_v = summary["fao80"] or 0
+        cls = "ppc-badge good" if summary["faoPos"] else ("ppc-badge warn" if fao_v >= 25 else "ppc-badge low")
         badges_html.append(f'<span class="{cls}">FAO/WHO 80-AA: {summary["fao80"]}%</span>')
-    tm_cls = "ppc-badge good" if summary["tmMax"] >= 0.5 else "ppc-badge"
+    tm_cls = "ppc-badge good" if summary["tmMax"] >= 0.5 else ("ppc-badge warn" if summary["tmMax"] >= 0.17 else "ppc-badge low")
     badges_html.append(f'<span class="{tm_cls}">TM-score: {summary["tmMax"]} (RMSD {summary["rmsd"]} Å)</span>')
     if payload["flags"]["hasZerop"] and summary.get("zeropFoldP") is not None:
-        zp_cls = "ppc-badge good" if (summary.get("zeropSfamP") or 0) >= 0.5 else "ppc-badge"
+        zfp = summary["zeropFoldP"]
+        zp_cls = "ppc-badge good" if zfp >= 0.8 else ("ppc-badge warn" if zfp >= 0.5 else "ppc-badge low")
         badges_html.append(
             f'<span class="{zp_cls}">0p P(Fold): {summary["zeropFoldP"]} (Sfam: {summary["zeropSfamP"]})</span>'
         )
     if payload["flags"]["hasIf1"] and summary.get("if1DeltaLl") is not None:
-        if1_cls = "ppc-badge pos" if summary["if1DeltaLl"] <= -0.5 else "ppc-badge good"
+        if1_v = summary["if1DeltaLl"]
+        if1_cls = "ppc-badge low" if if1_v <= -0.5 else ("ppc-badge warn" if if1_v <= -0.2 else "ppc-badge good")
         badges_html.append(f'<span class="{if1_cls}">ESM-IF1 ΔLL: {summary["if1DeltaLl"]}</span>')
     if payload["flags"]["hasConformal"] and summary.get("cprProb") is not None:
-        cpr_cls = "ppc-badge good" if summary.get("cprFdr") else ("ppc-badge pos" if summary.get("cprFnr") else "ppc-badge")
+        cpr_cls = (
+            "ppc-badge good"
+            if (summary.get("cprFdr") or summary["cprProb"] >= 0.8)
+            else ("ppc-badge warn" if (summary.get("cprFnr") or summary["cprProb"] >= 0.5) else "ppc-badge low")
+        )
         badges_html.append(
             f'<span class="{cpr_cls}">CPR P: {summary["cprProb"]} [{summary["cprP0"]}–{summary["cprP1"]}]</span>'
         )
     if payload["flags"]["hasPlm"]:
         fam_lbl = _esc_html(summary.get("plmFamily") or "pLM")
-        eba_cls = "ppc-badge good" if (summary["ebaMean"] or 0) >= 2.0 else "ppc-badge"
+        eba_v = summary["ebaMean"] or 0
+        eba_cls = "ppc-badge good" if eba_v >= 2.0 else ("ppc-badge warn" if eba_v >= 1.0 else "ppc-badge low")
         badges_html.append(f'<span class="{eba_cls}">{fam_lbl} EBA Z: {summary["ebaMean"]}</span>')
     if payload["flags"]["hasZeroShot"] and summary.get("zsMeanDllr") is not None:
-        zs_cls = "ppc-badge pos" if summary["zsMeanDllr"] <= -2.0 else "ppc-badge"
+        zs_v = summary["zsMeanDllr"]
+        zs_cls = "ppc-badge low" if zs_v <= -2.0 else ("ppc-badge warn" if zs_v < -0.5 else "ppc-badge good")
         badges_html.append(f'<span class="{zs_cls}">Mean ΔLLR: {summary["zsMeanDllr"]}</span>')
     if payload["flags"]["hasEnzyme"] and summary.get("ecLevel") is not None:
-        ec_cls = "ppc-badge good" if summary["ecLevel"] >= 3 else "ppc-badge"
+        ec_cls = "ppc-badge good" if summary["ecLevel"] >= 3 else ("ppc-badge warn" if summary["ecLevel"] >= 1 else "ppc-badge low")
         badges_html.append(f'<span class="{ec_cls}">EC match: L{summary["ecLevel"]}/4</span>')
     if payload["flags"]["hasCreep"] and summary.get("creepCos") is not None:
-        cr_cls = "ppc-badge good" if summary["creepCos"] >= 0.6 else "ppc-badge"
+        cr_v = summary["creepCos"]
+        cr_cls = "ppc-badge good" if cr_v >= 0.7 else ("ppc-badge warn" if cr_v >= 0.4 else "ppc-badge low")
         badges_html.append(f'<span class="{cr_cls}">CREEP cos: {summary["creepCos"]}</span>')
 
     reg_btn = (
@@ -288,8 +308,9 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
     font-weight: 600;
     white-space: nowrap;
   }}
-  .ppc-badge.pos {{ background: rgba(245, 158, 11, 0.34); border-color: rgba(253, 224, 71, 0.7); }}
-  .ppc-badge.good {{ background: rgba(16, 185, 129, 0.30); border-color: rgba(110, 231, 183, 0.7); }}
+  .ppc-badge.pos, .ppc-badge.warn {{ background: rgba(245, 158, 11, 0.34); border-color: rgba(253, 224, 71, 0.72); }}
+  .ppc-badge.good {{ background: rgba(16, 185, 129, 0.30); border-color: rgba(110, 231, 183, 0.72); }}
+  .ppc-badge.low {{ background: rgba(239, 68, 68, 0.30); border-color: rgba(252, 165, 165, 0.72); }}
   .ppc-mol-card {{
     background: #ffffff;
     border: 1px solid #cbd5e1;
@@ -445,6 +466,13 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
     {seq_fragment}
   </div>
 
+  <details class="ppc-refs-card" open>
+    <summary>Comparison Along Protein B ({_esc_html(result.prot_b["id"])} vs. {_esc_html(result.prot_a["id"])})</summary>
+    <div style="padding:10px 12px 12px;">
+      {seq_b_fragment}
+    </div>
+  </details>
+
   <details class="ppc-refs-card">
     <summary>Methods &amp; References ({len(active_refs)} citations used in this report)</summary>
     <div class="ppc-refs-body">
@@ -458,6 +486,7 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
   const PDB_TEXT = {pdb_json};
   const META = {mol_meta_json};
   const seqRoot = document.getElementById("{seq_widget_id}");
+  const seqRootB = document.getElementById("{seq_b_widget_id}");
   const molContainer = document.getElementById("{uid}_molstar");
   const syncPill = document.getElementById("{uid}_sync_pill");
 
@@ -658,6 +687,39 @@ def build_molstar_report_html(result: ComparisonResult) -> str:
       if (q.length) {{
         viewer.visual.focus(q);
         viewer.visual.highlight({{ data: q, color: "#f59e0b" }});
+      }}
+    }});
+  }}
+
+  if (seqRootB) {{
+    seqRootB.addEventListener("ppc:hover", (ev) => {{
+      if (!isReady || syncingFrom3D) return;
+      const d = ev.detail || {{}};
+      if (d.idx < 0 || d.resnumA === null) {{
+        viewer.visual.clearHighlight();
+        return;
+      }}
+      const q = [{{ auth_asym_id: "B", auth_seq_id: d.resnumA }}];
+      if (d.pairB) q.push({{ auth_asym_id: "A", auth_seq_id: d.pairB[1] }});
+      viewer.visual.highlight({{ data: q, color: "#0284c7" }});
+    }});
+    seqRootB.addEventListener("ppc:pin", (ev) => {{
+      if (!isReady || syncingFrom3D) return;
+      const d = ev.detail || {{}};
+      if (d.idx < 0 || d.resnumA === null) {{
+        viewer.visual.clearHighlight();
+        viewer.visual.reset({{ camera: true }});
+        if (syncPill) syncPill.textContent = "Bi-directional sync ready";
+        return;
+      }}
+      const q = [{{ auth_asym_id: "B", auth_seq_id: d.resnumA }}];
+      if (d.pairB) q.push({{ auth_asym_id: "A", auth_seq_id: d.pairB[1] }});
+      viewer.visual.highlight({{ data: q, color: "#ea580c" }});
+      viewer.visual.focus(q);
+      if (syncPill) {{
+        syncPill.textContent = d.pairB
+          ? `Focused: ${{d.aaA}}${{d.resnumA}} (B) ↔ ${{d.pairB[0]}}${{d.pairB[1]}} (A)`
+          : `Focused: ${{d.aaA}}${{d.resnumA}} (B)`;
       }}
     }});
   }}

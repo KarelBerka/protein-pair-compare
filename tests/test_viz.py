@@ -45,6 +45,11 @@ def test_pdbekb_widget_no_plm_and_balanced_dom(helix_pair_pdbs, tmp_path: Path):
     assert standalone_html.startswith("<!DOCTYPE html>")
     _validate_html_scripts_with_node(standalone_html, tmp_path, "pdbekb_noplm")
 
+    standalone_b_html = build_pdbekb_widget_html(res, standalone=True, reference="B")
+    assert '"axisRole": "B"' in standalone_b_html
+    assert "Pairing A:" in standalone_b_html
+    _validate_html_scripts_with_node(standalone_b_html, tmp_path, "pdbekb_noplm_b")
+
 
 def test_unified_molstar_report_with_plm_and_sync_hooks(helix_pair_pdbs, mock_esm_env, tmp_path: Path):
     path_a, path_b = helix_pair_pdbs
@@ -127,6 +132,9 @@ def test_unified_molstar_report_with_zerop_conformal_and_esm_if1(
     assert "0p Cα Descriptor Cosine" in report_html
     assert "3D Inverse Folding (ESM-IF1 ΔLLR)" in report_html
     assert "0p (Cα geometry)" in report_html
+    assert "Comparison Along Protein B" in report_html
+    assert '"axisRole": "B"' in report_html
+    assert "High (above threshold)" in report_html
     assert "10.64898/2026.12.03.771265" in report_html
     assert "10.1038/s41467-024-55676-y" in report_html
     assert "10.1101/2022.04.10.487779" in report_html

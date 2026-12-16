@@ -13,6 +13,18 @@
   --epi-color: #dc2626;
   --enz-color: #d97706;
   --zerop-color: #0891b2;
+  --tier-high: #059669;
+  --tier-high-bg: #ecfdf5;
+  --tier-high-border: #6ee7b7;
+  --tier-mid: #d97706;
+  --tier-mid-bg: #fffbeb;
+  --tier-mid-border: #fcd34d;
+  --tier-low: #dc2626;
+  --tier-low-bg: #fef2f2;
+  --tier-low-border: #fca5a5;
+  --tier-neutral: #64748b;
+  --tier-neutral-bg: #f8fafc;
+  --tier-neutral-border: #cbd5e1;
 }
 
 * {
@@ -516,9 +528,91 @@ input[type="file"] {
 
 .kpi-card {
   border: 1px solid var(--border-soft);
+  border-top: 3.5px solid var(--border);
   border-radius: 8px;
   padding: 10px 12px;
   background: #ffffff;
+}
+
+.kpi-card.tier-high {
+  border-top-color: var(--tier-high);
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.06) 0%, #ffffff 42%);
+}
+
+.kpi-card.tier-mid {
+  border-top-color: var(--tier-mid);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.07) 0%, #ffffff 42%);
+}
+
+.kpi-card.tier-low {
+  border-top-color: var(--tier-low);
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.06) 0%, #ffffff 42%);
+}
+
+.kpi-card.tier-neutral {
+  border-top-color: var(--tier-neutral);
+}
+
+.threshold-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid var(--border-soft);
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.tier-swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+.val-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.val-pill code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-weight: inherit;
+}
+
+.val-pill.tier-high {
+  background: var(--tier-high-bg);
+  border-color: var(--tier-high-border);
+  color: #065f46;
+}
+
+.val-pill.tier-mid {
+  background: var(--tier-mid-bg);
+  border-color: var(--tier-mid-border);
+  color: #92400e;
+}
+
+.val-pill.tier-low {
+  background: var(--tier-low-bg);
+  border-color: var(--tier-low-border);
+  color: #991b1b;
+}
+
+.val-pill.tier-neutral {
+  background: var(--tier-neutral-bg);
+  border-color: var(--tier-neutral-border);
+  color: #475569;
 }
 
 .kpi-label {

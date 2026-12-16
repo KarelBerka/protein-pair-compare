@@ -235,28 +235,52 @@ export const I18N = {
         `BLOSUM62: <b>${blosum}</b> | 3D vzdálenost: <b>${dist} Å</b> | pLM EBA Z: <b>${eba}</b>`,
     },
 
-    secProfileHeading: "7. 1D profil podobnosti podél Protein A",
+    thresholdLegendHtml:
+      '<strong>Barevná škála prahů podobnosti:</strong> ' +
+      '<span><i class="tier-swatch" style="background:#059669"></i>Vysoká / nad prahem (Seq ≥ 35 %, TM ≥ 0,50, RMSD ≤ 2,5 Å, 0p/CPR P ≥ 80 %, EBA Z ≥ 2,0, EC L3–4)</span> ' +
+      '<span><i class="tier-swatch" style="background:#d97706"></i>Střední / twilight (Seq 20–35 %, TM 0,17–0,50, RMSD 2,5–4,5 Å, P 50–80 %, Z 1,0–2,0)</span> ' +
+      '<span><i class="tier-swatch" style="background:#dc2626"></i>Nízká / pod prahem</span>',
+
+    secProfileHeading: "7. 1D profil podobnosti podél Protein A (vůči Protein B)",
     secProfileHint:
-      "Zlaté pruhy vyznačují známé epitopy Protein A; přerušovaná čára u pLM značí orientační práh Z = 2,0.",
-    downloadProfileBtn: "Stáhnout PNG (porovnani_1d_profil.png)",
-    profilePngName: "porovnani_1d_profil.png",
+      "Barvy křivek a pásem odrážejí prahy podobnosti jednotlivých metrik (zelená = vysoká, oranžová = střední/twilight, červená = nízká). Zlaté pruhy značí epitopy Protein A.",
+    downloadProfileBtn: "Stáhnout PNG (porovnani_1d_profil_A.png)",
+    profilePngName: "porovnani_1d_profil_A.png",
+    secProfileBHeading: "8. 1D profil podobnosti podél Protein B (porovnání vůči Protein A)",
+    secProfileBHint:
+      "Symetrický profil podél sekvenční osy Protein B vůči Protein A s barevným odlišením prahů podobnosti. Zlaté pruhy vyznačují TM-align promítnuté epitopy z A; přerušované čáry vyznačují aktivní místa Protein B.",
+    downloadProfileBBtn: "Stáhnout PNG (porovnani_1d_profil_B.png)",
+    profileBPngName: "porovnani_1d_profil_B.png",
     profText: {
       title: (idA: string, idB: string, hasEpi: boolean) =>
-        `Profil podobnosti podél Protein A (${idA}) vůči ${idB}${hasEpi ? " (zlatě = zvýrazněné epitopy)" : ""}`,
+        `1D profil podél Protein A (${idA}) vůči ${idB}${hasEpi ? " (zlatě = epitopy A)" : ""}`,
+      titleB: (idB: string, idA: string, hasMappedEpi: boolean) =>
+        `1D profil podél Protein B (${idB}) vůči ${idA}${hasMappedEpi ? " (zlatě = promítnuté epitopy A)" : ""}`,
+      tierHighLegend: "Vysoká podobnost (nad prahem)",
+      tierMidLegend: "Střední / twilight zóna",
+      tierLowLegend: "Nízká / pod prahem",
+      maxEnvelopeLegend: (partnerId: string) => `Max. v ${partnerId}`,
       ySeq: "BLOSUM62",
       yStruct: "3D blízkost (0–1)",
+      yZerop: "0p Cα cos",
       yPlm: "pLM EBA Z",
-      s1Seq: "Max. BLOSUM62 v B",
+      s1SeqIn: (p: string) => `Max. BLOSUM62 v ${p}`,
       s2Seq: "Zarovnaná pozice (SW)",
-      s1Struct: "Nejbližší C-alfa v B",
+      s1StructIn: (p: string) => `Nejbližší Cα v ${p}`,
       s2Struct: "TM-align pár",
-      s1Plm: "Max. EBA Z v B",
+      s1ZeropIn: (p: string) => `Max. 0p Cα cos v ${p}`,
+      s2Zerop: "0p Cα pár",
+      s1PlmIn: (p: string) => `Max. EBA Z v ${p}`,
       s2Plm: "Lokální pLM zarovnání",
       plmEmpty: "pLM vrstva není aktivní nebo se počítá…",
       xAxis: (idA: string) => `Pozice rezidua v Protein A (${idA})`,
+      xAxisB: (idB: string) => `Pozice rezidua v Protein B (${idB})`,
       tipHead: (aa: string, rn: number) => `Pozice A: ${aa}${rn}`,
+      tipHeadB: (aa: string, rn: number) => `Pozice B: ${aa}${rn}`,
+      tipMappedEpi: " • Epitop A (3D pár)",
+      tipActiveSiteB: " • ⚡ Aktivní místo B",
       tipBody: (bMax: string, sSim: string, dNear: string, eba: string) =>
-        `Max BLOSUM62: <b>${bMax}</b> | 3D blízkost: <b>${sSim}</b> (${dNear} Å) | Max pLM EBA Z: <b>${eba}</b>`,
+        `BLOSUM62: <b>${bMax}</b> | 3D blízkost: <b>${sSim}</b> (${dNear} Å) | pLM EBA Z: <b>${eba}</b>`,
     },
 
     summaryText: {
@@ -630,28 +654,52 @@ export const I18N = {
         `BLOSUM62: <b>${blosum}</b> | 3D distance: <b>${dist} Å</b> | pLM EBA Z: <b>${eba}</b>`,
     },
 
-    secProfileHeading: "7. 1D Similarity Profile Along Protein A",
+    thresholdLegendHtml:
+      '<strong>Similarity threshold color scale:</strong> ' +
+      '<span><i class="tier-swatch" style="background:#059669"></i>High / above threshold (Seq ≥ 35%, TM ≥ 0.50, RMSD ≤ 2.5 Å, 0p/CPR P ≥ 80%, EBA Z ≥ 2.0, EC L3–4)</span> ' +
+      '<span><i class="tier-swatch" style="background:#d97706"></i>Moderate / twilight (Seq 20–35%, TM 0.17–0.50, RMSD 2.5–4.5 Å, P 50–80%, Z 1.0–2.0)</span> ' +
+      '<span><i class="tier-swatch" style="background:#dc2626"></i>Low / below threshold</span>',
+
+    secProfileHeading: "7. 1D Similarity Profile Along Protein A (vs. Protein B)",
     secProfileHint:
-      "Gold shaded bands mark known Protein A epitopes; dashed line on pLM marks the Z = 2.0 reference threshold.",
-    downloadProfileBtn: "Download PNG (comparison_1d_profile.png)",
-    profilePngName: "comparison_1d_profile.png",
+      "Curve colors and shaded bands reflect each metric's similarity thresholds (green = high, amber = moderate/twilight, red = low). Gold bands mark Protein A epitopes.",
+    downloadProfileBtn: "Download PNG (comparison_1d_profile_A.png)",
+    profilePngName: "comparison_1d_profile_A.png",
+    secProfileBHeading: "8. 1D Similarity Profile Along Protein B (Comparison vs. Protein A)",
+    secProfileBHint:
+      "Symmetric per-residue view along Protein B's sequence axis against Protein A, colored by similarity thresholds. Gold bands show TM-aligned Protein A epitopes; dashed amber lines show Protein B UniProt active sites.",
+    downloadProfileBBtn: "Download PNG (comparison_1d_profile_B.png)",
+    profileBPngName: "comparison_1d_profile_B.png",
     profText: {
       title: (idA: string, idB: string, hasEpi: boolean) =>
-        `Similarity profile along Protein A (${idA}) vs. ${idB}${hasEpi ? " (gold = highlighted epitopes)" : ""}`,
+        `1D profile along Protein A (${idA}) vs. ${idB}${hasEpi ? " (gold = Protein A epitopes)" : ""}`,
+      titleB: (idB: string, idA: string, hasMappedEpi: boolean) =>
+        `1D profile along Protein B (${idB}) vs. ${idA}${hasMappedEpi ? " (gold = mapped Protein A epitopes)" : ""}`,
+      tierHighLegend: "High similarity (above cutoff)",
+      tierMidLegend: "Moderate / twilight zone",
+      tierLowLegend: "Low / below cutoff",
+      maxEnvelopeLegend: (partnerId: string) => `Max in ${partnerId}`,
       ySeq: "BLOSUM62",
       yStruct: "3D proximity (0–1)",
+      yZerop: "0p Cα cos",
       yPlm: "pLM EBA Z",
-      s1Seq: "Max BLOSUM62 in B",
+      s1SeqIn: (p: string) => `Max BLOSUM62 in ${p}`,
       s2Seq: "Aligned position (SW)",
-      s1Struct: "Nearest C-alpha in B",
+      s1StructIn: (p: string) => `Nearest Cα in ${p}`,
       s2Struct: "TM-align pair",
-      s1Plm: "Max EBA Z in B",
+      s1ZeropIn: (p: string) => `Max 0p Cα cos in ${p}`,
+      s2Zerop: "0p Cα pair",
+      s1PlmIn: (p: string) => `Max EBA Z in ${p}`,
       s2Plm: "Local pLM alignment",
       plmEmpty: "pLM layer is inactive or computing…",
       xAxis: (idA: string) => `Residue position in Protein A (${idA})`,
+      xAxisB: (idB: string) => `Residue position in Protein B (${idB})`,
       tipHead: (aa: string, rn: number) => `Position A: ${aa}${rn}`,
+      tipHeadB: (aa: string, rn: number) => `Position B: ${aa}${rn}`,
+      tipMappedEpi: " • Epitope A (3D pair)",
+      tipActiveSiteB: " • ⚡ Active site B",
       tipBody: (bMax: string, sSim: string, dNear: string, eba: string) =>
-        `Max BLOSUM62: <b>${bMax}</b> | 3D proximity: <b>${sSim}</b> (${dNear} Å) | Max pLM EBA Z: <b>${eba}</b>`,
+        `BLOSUM62: <b>${bMax}</b> | 3D proximity: <b>${sSim}</b> (${dNear} Å) | pLM EBA Z: <b>${eba}</b>`,
     },
 
     summaryText: {

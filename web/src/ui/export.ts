@@ -9,6 +9,21 @@ import type {
   ZeropLayerResult,
 } from "../bio/types";
 import { I18N, type ExplanationKey, type Lang } from "./i18n";
+import {
+  tierConformal,
+  tierCorrR,
+  tierEcLevel,
+  tierFao80,
+  tierPlmCos,
+  tierPlmEba,
+  tierRmsdActiveSite,
+  tierRmsdEpitope,
+  tierRmsdGlobal,
+  tierSeqIdentity,
+  tierTmScore,
+  tierZeropFoldProb,
+  type ThresholdTier,
+} from "./thresholds";
 
 function escapeCsvCell(val: string | number): string {
   const s = String(val);
@@ -45,6 +60,7 @@ export interface SummaryRow {
   value: string;
   interpretation: string;
   tipKey: ExplanationKey;
+  tier: ThresholdTier;
 }
 
 export interface SummaryDisplayOptions {
@@ -76,6 +92,7 @@ export function buildSummaryRows(
       value: `${seqRes.globalIdentityMinlenPct.toFixed(1)}${pctSuffix}`,
       interpretation: st.i1,
       tipKey: "globalSeqId",
+      tier: tierSeqIdentity(seqRes.globalIdentityMinlenPct),
     },
     {
       layer: st.l1,
@@ -83,6 +100,7 @@ export function buildSummaryRows(
       value: `${seqRes.localIdentityPct.toFixed(1)}${pctSuffix} (A ${seqRes.localSpanA ? `${seqRes.localSpanA[0]}–${seqRes.localSpanA[1]}` : "—"}, B ${seqRes.localSpanB ? `${seqRes.localSpanB[0]}–${seqRes.localSpanB[1]}` : "—"})`,
       interpretation: st.i2(seqRes.localScore, seqRes.localSimilarityPct),
       tipKey: "localSeqId",
+      tier: tierSeqIdentity(seqRes.localIdentityPct),
     },
   ];
 
@@ -93,6 +111,7 @@ export function buildSummaryRows(
       value: `${seqRes.fao80.max80aaIdentityPct.toFixed(1)}${pctSuffix} / ${seqRes.kmers.longestExactLen} AA`,
       interpretation: st.i3(seqRes.fao80.faoWho80aaPositive, seqRes.kmers.exact6aaCount),
       tipKey: "faoWho80",
+      tier: tierFao80(seqRes.fao80.max80aaIdentityPct),
     });
   }
 
@@ -103,6 +122,7 @@ export function buildSummaryRows(
       value: `${structRes.tmMax.toFixed(3)} (${structRes.tmNormA.toFixed(3)} / ${structRes.tmNormB.toFixed(3)})`,
       interpretation: st.i4(structRes.tmMax >= 0.5),
       tipKey: "tmScore",
+      tier: tierTmScore(structRes.tmMax),
     },
     {
       layer: st.l2,
@@ -110,6 +130,7 @@ export function buildSummaryRows(
       value: `${structRes.rmsdA.toFixed(2)} Å / ${structRes.alignedLen} AA / ${structRes.structSeqIdentityPct.toFixed(1)}${pctSuffix}`,
       interpretation: st.i5,
       tipKey: "rmsd3d",
+      tier: tierRmsdGlobal(structRes.rmsdA),
     },
   );
 
@@ -125,6 +146,7 @@ export function buildSummaryRows(
         zeropRes.passesCrcSfam,
       ),
       tipKey: "zerop0p",
+      tier: tierZeropFoldProb(zeropRes.sva.fold.p),
     });
   }
 
@@ -135,6 +157,7 @@ export function buildSummaryRows(
       value: `${conformalRes.pCalibrated.toFixed(3)} [${conformalRes.p0.toFixed(3)}–${conformalRes.p1.toFixed(3)}] / p=${conformalRes.pValue.toFixed(4)}`,
       interpretation: st.i13Cpr(conformalRes.passesFdr, conformalRes.passesFnr, conformalRes.lambdaFdr),
       tipKey: "conformalCpr",
+      tier: tierConformal(conformalRes.pCalibrated, conformalRes.passesFdr, conformalRes.passesFnr),
     });
   }
 
@@ -152,6 +175,7 @@ export function buildSummaryRows(
         value: `${plmRes.globalCosine.toFixed(3)}`,
         interpretation: `${plmRes.modelName} (${kindLabel}, ${plmRes.backend})`,
         tipKey: "plmGlobalCos",
+        tier: tierPlmCos(plmRes.globalCosine),
       },
       {
         layer: st.l3eba,
@@ -159,6 +183,7 @@ export function buildSummaryRows(
         value: `${plmRes.plmAlnLen} AA / Z=${plmRes.plmMeanEba.toFixed(2)} / cos=${plmRes.plmMeanCos.toFixed(3)}`,
         interpretation: st.i7(spanA, spanB, plmRes.plmIdentPct),
         tipKey: "plmLocalEba",
+        tier: tierPlmEba(plmRes.plmMeanEba),
       },
       {
         layer: st.lCross,
@@ -166,6 +191,7 @@ export function buildSummaryRows(
         value: Number.isNaN(plmRes.corrEbaStruct) ? "N/A" : `r = ${plmRes.corrEbaStruct.toFixed(3)}`,
         interpretation: st.i8,
         tipKey: "corrEbaStruct",
+        tier: tierCorrR(plmRes.corrEbaStruct),
       },
     );
   }
@@ -178,6 +204,7 @@ export function buildSummaryRows(
       value: `${Number.isNaN(es.epitopeRmsdA) ? "N/A" : `${es.epitopeRmsdA.toFixed(2)} Å`} / ${es.epitopeWithin3APct.toFixed(1)}${pctSuffix}`,
       interpretation: st.i9(es.epitopeAlignedRes, es.epitopeTotalRes),
       tipKey: "epitopeRmsd",
+      tier: tierRmsdEpitope(es.epitopeRmsdA),
     });
   }
 
@@ -190,6 +217,7 @@ export function buildSummaryRows(
       value: `A:${ecATxt} vs B:${ecBTxt} / ${enzymeRes.sharedRhea.length} Rhea`,
       interpretation: t.ecMatchLabel(enzymeRes.ec.maxMatchLevel, enzymeRes.ec.topClassCode),
       tipKey: "enzymeEc",
+      tier: tierEcLevel(enzymeRes.ec.maxMatchLevel),
     });
     if (enzymeRes.activeSiteStats) {
       const act = enzymeRes.activeSiteStats;
@@ -200,6 +228,7 @@ export function buildSummaryRows(
         value: `${rmsdTxt} / ${act.conservedAa}/${act.alignedRes} (${act.conservedPct.toFixed(0)}${pctSuffix})`,
         interpretation: st.i11Act(act.alignedRes, act.totalRes),
         tipKey: "enzymeActiveSite",
+        tier: tierRmsdActiveSite(act.rmsdA),
       });
     }
   }

@@ -30,6 +30,19 @@ import { I18N, detectInitialLang, saveLang, type ExplanationKey, type Lang } fro
 import { renderSimilarityMatrices, type MatricesController } from "./ui/matrices";
 import { LOCALIZED_PRESETS, getPresetsForLang } from "./ui/presets";
 import { renderProfile1d, type Profile1dController } from "./ui/profile1d";
+import {
+  TIER_HEX,
+  tierConformal,
+  tierDist3d,
+  tierEcLevel,
+  tierPlmCos,
+  tierPlmEba,
+  tierRmsdActiveSite,
+  tierRmsdEpitope,
+  tierSeqIdentity,
+  tierTmScore,
+  tierZeropFoldProb,
+} from "./ui/thresholds";
 import { createViewer3D, type Viewer3DController } from "./ui/viewer3d";
 import type { WorkerRequest, WorkerResponse } from "./workers/plm.worker";
 
@@ -82,6 +95,7 @@ const resultsRoot = el<HTMLDivElement>("results-root");
 const infoGrid = el<HTMLDivElement>("protein-info-grid");
 const interpBanner = el<HTMLDivElement>("interpretation-banner");
 const kpiGrid = el<HTMLDivElement>("kpi-grid");
+const thresholdLegend = el<HTMLDivElement>("threshold-legend");
 const summaryTheadRow = el<HTMLTableRowElement>("summary-thead-row");
 const summaryTbody = el<HTMLTableSectionElement>("summary-table").querySelector("tbody")!;
 const motifsStatus = el<HTMLDivElement>("motifs-status");
@@ -102,11 +116,14 @@ const exportSummaryBtn = el<HTMLButtonElement>("export-summary-btn");
 const exportMotifsBtn = el<HTMLButtonElement>("export-motifs-btn");
 const downloadMatricesBtn = el<HTMLButtonElement>("download-matrices-btn");
 const downloadProfileBtn = el<HTMLButtonElement>("download-profile-btn");
+const downloadProfileBBtn = el<HTMLButtonElement>("download-profile-b-btn");
 
 const matricesCanvas = el<HTMLCanvasElement>("matrices-canvas");
 const matricesTooltip = el<HTMLDivElement>("matrices-tooltip");
 const profileCanvas = el<HTMLCanvasElement>("profile-canvas");
 const profileTooltip = el<HTMLDivElement>("profile-tooltip");
+const profileBCanvas = el<HTMLCanvasElement>("profile-b-canvas");
+const profileBTooltip = el<HTMLDivElement>("profile-b-tooltip");
 const metricBubble = el<HTMLDivElement>("metric-bubble");
 
 let currentLang: Lang = detectInitialLang();
@@ -121,6 +138,7 @@ let plmWorker: Worker | null = null;
 let viewerCtrl: Viewer3DController | null = null;
 let matricesCtrl: MatricesController | null = null;
 let profileCtrl: Profile1dController | null = null;
+let profileBCtrl: Profile1dController | null = null;
 
 let lastState: {
   protA: ProteinData;
@@ -405,23 +423,27 @@ function renderSummaryAndKpis(
     ? tr.kpiSeqSub(seqRes.fao80.max80aaIdentityPct, seqRes.fao80.faoWho80aaPositive)
     : tr.kpiSeqSubGeneral(seqRes.localIdentityPct, seqRes.localScore);
 
+  const seqTier = tierSeqIdentity(seqRes.globalIdentityMinlenPct);
+  const tmTier = tierTmScore(structRes.tmMax);
+  const plmTier = plmRes ? tierPlmEba(plmRes.plmMeanEba) : "neutral";
+
   const kpiCards: string[] = [
     `
-    <div class="kpi-card">
+    <div class="kpi-card tier-${seqTier}">
       <div class="kpi-label">${escapeHtml(tr.kpiSeqLabel)}</div>
-      <div class="kpi-val" style="color: var(--seq-color)">${tipHtml("globalSeqId", `${seqRes.globalIdentityMinlenPct.toFixed(1)}${pctSuffix}`)}</div>
+      <div class="kpi-val" style="color: ${TIER_HEX[seqTier]}">${tipHtml("globalSeqId", `${seqRes.globalIdentityMinlenPct.toFixed(1)}${pctSuffix}`)}</div>
       <div class="kpi-sub">${escapeHtml(seqSub)}</div>
     </div>`,
     `
-    <div class="kpi-card">
+    <div class="kpi-card tier-${tmTier}">
       <div class="kpi-label">${escapeHtml(tr.kpiTmLabel)}</div>
-      <div class="kpi-val" style="color: var(--struct-color)">${tipHtml("tmScore", structRes.tmMax.toFixed(3))}</div>
+      <div class="kpi-val" style="color: ${TIER_HEX[tmTier]}">${tipHtml("tmScore", structRes.tmMax.toFixed(3))}</div>
       <div class="kpi-sub">${escapeHtml(tr.kpiTmSub(structRes.rmsdA, structRes.alignedLen))}</div>
     </div>`,
     `
-    <div class="kpi-card">
+    <div class="kpi-card tier-${plmTier}">
       <div class="kpi-label">${escapeHtml(tr.kpiPlmLabel)}</div>
-      <div class="kpi-val" style="color: var(--plm-color)">${tipHtml("plmLocalEba", plmRes ? plmRes.plmMeanEba.toFixed(2) : "…")}</div>
+      <div class="kpi-val" style="color: ${TIER_HEX[plmTier]}">${tipHtml("plmLocalEba", plmRes ? plmRes.plmMeanEba.toFixed(2) : "…")}</div>
       <div class="kpi-sub">${escapeHtml(plmRes ? tr.kpiPlmCorr(plmRes.corrEbaStruct) : tr.kpiPlmWaiting)}</div>
     </div>`,
   ];
@@ -431,6 +453,10 @@ function renderSummaryAndKpis(
       structRes.epitopeStats && !Number.isNaN(structRes.epitopeStats.epitopeRmsdA)
         ? `${structRes.epitopeStats.epitopeRmsdA.toFixed(2)} Å`
         : "—";
+    const epiTier =
+      structRes.epitopeStats && !Number.isNaN(structRes.epitopeStats.epitopeRmsdA)
+        ? tierRmsdEpitope(structRes.epitopeStats.epitopeRmsdA)
+        : "neutral";
     const epiSub = structRes.epitopeStats
       ? tr.kpiEpiSub(
           structRes.epitopeStats.epitopeAlignedRes,
@@ -439,9 +465,9 @@ function renderSummaryAndKpis(
         )
       : tr.kpiEpiNone;
     kpiCards.push(`
-    <div class="kpi-card">
+    <div class="kpi-card tier-${epiTier}">
       <div class="kpi-label">${escapeHtml(tr.kpiEpiLabel)}</div>
-      <div class="kpi-val" style="color: var(--epi-color)">${tipHtml("epitopeRmsd", epiVal)}</div>
+      <div class="kpi-val" style="color: ${TIER_HEX[epiTier]}">${tipHtml("epitopeRmsd", epiVal)}</div>
       <div class="kpi-sub">${escapeHtml(epiSub)}</div>
     </div>`);
   }
@@ -449,47 +475,52 @@ function renderSummaryAndKpis(
   if (activeEnzymeRes) {
     const ec = activeEnzymeRes.ec;
     const ecVal = ec.maxMatchLevel !== null ? `L${ec.maxMatchLevel}/4` : "—";
+    const ecTier = tierEcLevel(ec.maxMatchLevel);
     const ecSub =
       ec.bestPair !== null
         ? tr.kpiEcSub(`${ec.bestPair[0]} vs ${ec.bestPair[1]}`, activeEnzymeRes.sharedRhea.length)
         : tr.kpiEcUnannotated;
     kpiCards.push(`
-    <div class="kpi-card">
+    <div class="kpi-card tier-${ecTier}">
       <div class="kpi-label">${escapeHtml(tr.kpiEcLabel)}</div>
-      <div class="kpi-val" style="color: var(--enz-color)">${tipHtml("enzymeEc", escapeHtml(ecVal))}</div>
+      <div class="kpi-val" style="color: ${TIER_HEX[ecTier]}">${tipHtml("enzymeEc", escapeHtml(ecVal))}</div>
       <div class="kpi-sub">${escapeHtml(ecSub)}</div>
     </div>`);
 
     const act = activeEnzymeRes.activeSiteStats;
     const actVal = act && !Number.isNaN(act.rmsdA) ? `${act.rmsdA.toFixed(2)} Å` : "—";
+    const actTier = act && !Number.isNaN(act.rmsdA) ? tierRmsdActiveSite(act.rmsdA) : "neutral";
     const actSub = act ? tr.kpiActSub(act.conservedAa, act.alignedRes, act.conservedPct) : tr.kpiActNone;
     kpiCards.push(`
-    <div class="kpi-card">
+    <div class="kpi-card tier-${actTier}">
       <div class="kpi-label">${escapeHtml(tr.kpiActLabel)}</div>
-      <div class="kpi-val" style="color: var(--enz-color)">${tipHtml("enzymeActiveSite", escapeHtml(actVal))}</div>
+      <div class="kpi-val" style="color: ${TIER_HEX[actTier]}">${tipHtml("enzymeActiveSite", escapeHtml(actVal))}</div>
       <div class="kpi-sub">${escapeHtml(actSub)}</div>
     </div>`);
   }
 
   if (activeZeropRes) {
+    const zpTier = tierZeropFoldProb(activeZeropRes.sva.fold.p);
     kpiCards.push(`
-    <div class="kpi-card">
+    <div class="kpi-card tier-${zpTier}">
       <div class="kpi-label">${escapeHtml(tr.kpiZeropLabel)}</div>
-      <div class="kpi-val" style="color: var(--zerop-color)">${tipHtml("zerop0p", `${(activeZeropRes.sva.fold.p * 100).toFixed(1)}${pctSuffix}`)}</div>
+      <div class="kpi-val" style="color: ${TIER_HEX[zpTier]}">${tipHtml("zerop0p", `${(activeZeropRes.sva.fold.p * 100).toFixed(1)}${pctSuffix}`)}</div>
       <div class="kpi-sub">${escapeHtml(tr.kpiZeropSub(activeZeropRes.sva.sfam.p, activeZeropRes.lddt, activeZeropRes.swrev3d))}</div>
     </div>`);
   }
 
   if (activeConformalRes) {
+    const cprTier = tierConformal(activeConformalRes.pCalibrated, activeConformalRes.passesFdr, activeConformalRes.passesFnr);
     kpiCards.push(`
-    <div class="kpi-card">
+    <div class="kpi-card tier-${cprTier}">
       <div class="kpi-label">${escapeHtml(tr.kpiCprLabel)}</div>
-      <div class="kpi-val" style="color: var(--zerop-color)">${tipHtml("conformalCpr", activeConformalRes.pCalibrated.toFixed(3))}</div>
+      <div class="kpi-val" style="color: ${TIER_HEX[cprTier]}">${tipHtml("conformalCpr", activeConformalRes.pCalibrated.toFixed(3))}</div>
       <div class="kpi-sub">${escapeHtml(tr.kpiCprSub(activeConformalRes.p0, activeConformalRes.p1, activeConformalRes.pValue))}</div>
     </div>`);
   }
 
   kpiGrid.innerHTML = kpiCards.join("");
+  thresholdLegend.innerHTML = tr.thresholdLegendHtml;
 
   summaryTheadRow.innerHTML = tr.summaryCols.map((c) => `<th>${escapeHtml(c)}</th>`).join("");
   const rows = buildSummaryRows(seqRes, structRes, plmRes, currentLang, opts);
@@ -499,7 +530,7 @@ function renderSummaryAndKpis(
       <tr>
         <td><b>${escapeHtml(r.layer)}</b></td>
         <td>${escapeHtml(r.metric)}</td>
-        <td>${tipHtml(r.tipKey, `<code>${escapeHtml(r.value)}</code>`)}</td>
+        <td>${tipHtml(r.tipKey, `<span class="val-pill tier-${r.tier}"><code>${escapeHtml(r.value)}</code></span>`)}</td>
         <td>${escapeHtml(r.interpretation)}</td>
       </tr>
     `,
@@ -540,11 +571,32 @@ function syncViewerControlVisibility(epitopeSetA: Set<number>, activeSiteSetA: S
   wrapToggleActiveSites.hidden = !(isEnzymeMode() && activeSiteSetA.size > 0);
 }
 
+function mapEpitopesToB(
+  protA: ProteinData,
+  protB: ProteinData,
+  structRes: StructureLayerResult,
+  epitopeSetA: Set<number>,
+): Set<number> {
+  const mapped = new Set<number>();
+  if (epitopeSetA.size === 0) return mapped;
+  for (const [i, j] of structRes.alignedPairs) {
+    if (i < protA.resnums.length && j < protB.resnums.length && epitopeSetA.has(protA.resnums[i])) {
+      mapped.add(protB.resnums[j]);
+    }
+  }
+  return mapped;
+}
+
 function refreshRenderedModes(): void {
   syncModeFieldVisibility();
   if (!lastState) return;
   const effEpi = isEpitopeMode() ? lastState.epitopeSetA : new Set<number>();
   const effAct = isEnzymeMode() ? lastState.enzymeRes.activeSiteResnumsA : new Set<number>();
+  const effEpiB = isEpitopeMode()
+    ? mapEpitopesToB(lastState.protA, lastState.protB, lastState.structRes, lastState.epitopeSetA)
+    : new Set<number>();
+  const effActB = isEnzymeMode() ? lastState.enzymeRes.activeSiteResnumsB : new Set<number>();
+  const effZerop = isZeropMode() ? lastState.zeropRes : null;
 
   renderProteinInfo(lastState.protA, lastState.protB);
   lastState.summaryRows = renderSummaryAndKpis(
@@ -571,7 +623,10 @@ function refreshRenderedModes(): void {
     lastState.enzymeRes.activeSiteResnumsA,
     lastState.activeMotif,
   );
+  profileCtrl?.setZerop(effZerop);
   profileCtrl?.setOverlaySets(effEpi, effAct);
+  profileBCtrl?.setZerop(effZerop);
+  profileBCtrl?.setOverlaySets(effEpiB, effActB);
 }
 
 function renderMotifsTable(plmRes: PlmLayerResult | null, statusMsg?: string): void {
@@ -597,16 +652,20 @@ function renderMotifsTable(plmRes: PlmLayerResult | null, statusMsg?: string): v
     const isActive = lastState?.activeMotif ? lastState.activeMotif.rank === m.rank : idx === 0;
     const trEl = document.createElement("tr");
     if (isActive) trEl.classList.add("active-row");
+    const ebaTier = tierPlmEba(m.meanEbaZ);
+    const cosTier = tierPlmCos(m.meanCos);
+    const idTier = tierSeqIdentity(m.seqIdentityPct);
+    const distTier = tierDist3d(m.meanDistA);
     trEl.innerHTML = `
       <td><b>${m.rank}</b></td>
       <td>${escapeHtml(m.spanA)}</td>
       <td><code>${escapeHtml(m.seqA)}</code></td>
       <td>${escapeHtml(m.spanB)}</td>
       <td><code>${escapeHtml(m.seqB)}</code></td>
-      <td>${tipHtml("motifEbaZ", `<b>${m.meanEbaZ.toFixed(2)}</b>`)}</td>
-      <td>${tipHtml("motifCos", m.meanCos.toFixed(3))}</td>
-      <td>${tipHtml("motifSeqId", `${m.seqIdentityPct.toFixed(1)}${pctSuffix}`)}</td>
-      <td>${tipHtml("motifDist3d", `${m.meanDistA.toFixed(2)} Å`)}</td>
+      <td>${tipHtml("motifEbaZ", `<span class="val-pill tier-${ebaTier}">${m.meanEbaZ.toFixed(2)}</span>`)}</td>
+      <td>${tipHtml("motifCos", `<span class="val-pill tier-${cosTier}">${m.meanCos.toFixed(3)}</span>`)}</td>
+      <td>${tipHtml("motifSeqId", `<span class="val-pill tier-${idTier}">${m.seqIdentityPct.toFixed(1)}${pctSuffix}</span>`)}</td>
+      <td>${tipHtml("motifDist3d", `<span class="val-pill tier-${distTier}">${m.meanDistA.toFixed(2)} Å</span>`)}</td>
       <td>${tipHtml("motifEpiOverlap", escapeHtml(m.epitopeOverlap))}</td>
     `;
     trEl.addEventListener("click", () => {
@@ -708,6 +767,11 @@ function applyLanguage(nextLang: Lang): void {
   el("sec-profile-hint").textContent = tr.secProfileHint;
   downloadProfileBtn.textContent = tr.downloadProfileBtn;
 
+  el("sec-profile-b-heading").textContent = tr.secProfileBHeading;
+  el("sec-profile-b-hint").textContent = tr.secProfileBHint;
+  downloadProfileBBtn.textContent = tr.downloadProfileBBtn;
+  thresholdLegend.innerHTML = tr.thresholdLegendHtml;
+
   el("refs-heading").textContent = tr.refsHeading;
   el("refs-body").innerHTML = tr.refsHtml;
   el("footer-text").innerHTML = tr.footerHtml;
@@ -758,6 +822,7 @@ function applyLanguage(nextLang: Lang): void {
     );
     matricesCtrl?.setLang(nextLang);
     profileCtrl?.setLang(nextLang);
+    profileBCtrl?.setLang(nextLang);
   }
 }
 
@@ -810,6 +875,9 @@ async function runComparison(): Promise<void> {
     const activeSiteSetA = enzymeRes.activeSiteResnumsA;
     const effEpi = isEpitopeMode() ? epitopeSetA : new Set<number>();
     const effAct = isEnzymeMode() ? activeSiteSetA : new Set<number>();
+    const effEpiB = isEpitopeMode() ? mapEpitopesToB(protA, protB, structRes, epitopeSetA) : new Set<number>();
+    const effActB = isEnzymeMode() ? enzymeRes.activeSiteResnumsB : new Set<number>();
+    const effZerop = isZeropMode() ? zeropRes : null;
 
     resultsRoot.hidden = false;
     renderProteinInfo(protA, protB);
@@ -865,6 +933,20 @@ async function runComparison(): Promise<void> {
       effEpi,
       currentLang,
       effAct,
+      { reference: "A", zeropRes: effZerop },
+    );
+    profileBCtrl = renderProfile1d(
+      profileBCanvas,
+      profileBTooltip,
+      protA,
+      protB,
+      seqRes,
+      structRes,
+      null,
+      effEpiB,
+      currentLang,
+      effActB,
+      { reference: "B", zeropRes: effZerop },
     );
 
     if (modelName === "off") {
@@ -947,6 +1029,7 @@ async function runComparison(): Promise<void> {
         }
         matricesCtrl?.setPlm(plmRes);
         profileCtrl?.setPlm(plmRes);
+        profileBCtrl?.setPlm(plmRes);
 
         lastStatusState = { kind: "done_all", backend: msg.backend };
         setStatus(t().statusDoneAll(msg.backend), 100);
@@ -1036,6 +1119,7 @@ exportMotifsBtn.addEventListener("click", () => {
 
 downloadMatricesBtn.addEventListener("click", () => downloadCanvasPng(matricesCanvas, t().matricesPngName));
 downloadProfileBtn.addEventListener("click", () => downloadCanvasPng(profileCanvas, t().profilePngName));
+downloadProfileBBtn.addEventListener("click", () => downloadCanvasPng(profileBCanvas, t().profileBPngName));
 
 // Initialize default language (ensure preset default input names match initial detected lang)
 if (currentLang === "cs") {

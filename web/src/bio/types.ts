@@ -63,6 +63,8 @@ export interface EnzymeLayerResult {
   reactionsB: string[];
   activeSitesA: UniProtSiteAnnotation[];
   activeSiteResnumsA: Set<number>;
+  activeSitesB: UniProtSiteAnnotation[];
+  activeSiteResnumsB: Set<number>;
   activeSiteStats: ActiveSiteStats | null;
 }
 
@@ -137,6 +139,9 @@ export interface StructureLayerResult {
   alignedDist1d: Float32Array;
   alignedPairB: Int32Array;
   nearestDist1d: Float32Array;
+  alignedDist1dB: Float32Array;
+  alignedPairA: Int32Array;
+  nearestDist1dB: Float32Array;
   la: number;
   lb: number;
   epitopeStats: EpitopeStats | null;
@@ -210,6 +215,10 @@ export interface ZeropLayerResult {
   spanA: [number, number] | null;
   spanB: [number, number] | null;
   pairs: Array<[number, number]>;
+  /** Row-major Float32Array (la * lb) of 55D ca_reflect cosine similarities */
+  cosMatrix: Float32Array;
+  la: number;
+  lb: number;
   sva: {
     fam: ZeropSvaLevel;
     sfam: ZeropSvaLevel;

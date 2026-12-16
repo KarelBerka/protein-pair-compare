@@ -33,13 +33,18 @@ def test_compare_proteins_no_plm_and_save_outputs(helix_pair_pdbs, tmp_path: Pat
     for key in [
         "metrics_summary",
         "per_residue_profile",
+        "per_residue_profile_b",
         "summary_json",
         "sequence_viewer_html",
         "molstar_report_html",
         "matrices_png",
         "profile_1d_png",
+        "profile_1d_b_png",
     ]:
         assert written[key].exists() and written[key].stat().st_size > 0
+    df_b = res.per_residue_b_df()
+    assert len(df_b) == len(res.prot_b["seq"])
+    assert {"resnum_B", "aa_B", "blosum62_global", "tm_dist_A", "nearest_ca_dist_A"} <= set(df_b.columns)
 
     payload = json.loads(written["summary_json"].read_text(encoding="utf-8"))
     assert "allergenicity" not in payload
@@ -189,11 +194,15 @@ def test_compare_and_cli_with_zerop_conformal_and_esm_if1(
     assert not res.destabilizing_substitutions_df().empty
     pr_cols = set(res.per_residue_df().columns)
     assert {"zerop_cos_aligned", "zerop_cos_max", "esm_if1_dllr", "esm_if1_entropy_bits"} <= pr_cols
+    pr_b_cols = set(res.per_residue_b_df().columns)
+    assert {"resnum_B", "zerop_cos_aligned", "zerop_cos_max", "tm_dist_A"} <= pr_b_cols
 
     out_dir = tmp_path / "out_v05"
     written = res.save_outputs(out_dir, save_plots=True, save_html=True, save_json=True)
     assert "esm_if1_substitutions" in written and written["esm_if1_substitutions"].exists()
     assert written["profile_1d_png"].exists()
+    assert written["profile_1d_b_png"].exists()
+    assert written["per_residue_profile_b"].exists()
 
     # CLI flags --zerop --conformal --esm-if1
     out_cli = tmp_path / "cli_v05"

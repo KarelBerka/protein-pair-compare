@@ -86,6 +86,8 @@ export function computeEnzymeLayer(
 
   const activeSitesA = protA.activeSites ?? [];
   const activeSiteResnumsA = expandSiteResnums(activeSitesA);
+  const activeSitesB = protB.activeSites ?? [];
+  const activeSiteResnumsB = expandSiteResnums(activeSitesB);
 
   let activeSiteStats: ActiveSiteStats | null = null;
   if (activeSiteResnumsA.size > 0) {
@@ -129,6 +131,8 @@ export function computeEnzymeLayer(
     reactionsB: (protB.reactions ?? []).map((r) => r.name).filter(Boolean),
     activeSitesA,
     activeSiteResnumsA,
+    activeSitesB,
+    activeSiteResnumsB,
     activeSiteStats,
   };
 }

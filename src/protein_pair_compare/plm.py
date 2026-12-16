@@ -649,6 +649,9 @@ def compute_plm_layer(
     plm_pair_b = np.full(la, -1, dtype=int)
     plm_eba_aligned_1d = np.full(la, np.nan, dtype=float)
     plm_cos_aligned_1d = np.full(la, np.nan, dtype=float)
+    plm_pair_a = np.full(lb, -1, dtype=int)
+    plm_eba_aligned_1d_b = np.full(lb, np.nan, dtype=float)
+    plm_cos_aligned_1d_b = np.full(lb, np.nan, dtype=float)
     if p_pairs:
         plm_ident_pct = 100.0 * sum(1 for i, j in p_pairs if prot_a["seq"][i] == prot_b["seq"][j]) / len(p_pairs)
         plm_mean_cos = float(np.mean([cos_matrix[i, j] for i, j in p_pairs]))
@@ -657,6 +660,9 @@ def compute_plm_layer(
             plm_pair_b[i] = j
             plm_eba_aligned_1d[i] = eba_matrix[i, j]
             plm_cos_aligned_1d[i] = cos_matrix[i, j]
+            plm_pair_a[j] = i
+            plm_eba_aligned_1d_b[j] = eba_matrix[i, j]
+            plm_cos_aligned_1d_b[j] = cos_matrix[i, j]
 
     corr_cos_struct = np.nan
     corr_eba_struct = np.nan
@@ -710,6 +716,9 @@ def compute_plm_layer(
         "plm_pair_b": plm_pair_b,
         "plm_eba_aligned_1d": plm_eba_aligned_1d,
         "plm_cos_aligned_1d": plm_cos_aligned_1d,
+        "plm_pair_a": plm_pair_a,
+        "plm_eba_aligned_1d_b": plm_eba_aligned_1d_b,
+        "plm_cos_aligned_1d_b": plm_cos_aligned_1d_b,
         "plm_ident_pct": plm_ident_pct,
         "plm_mean_cos": plm_mean_cos,
         "plm_mean_eba": plm_mean_eba,

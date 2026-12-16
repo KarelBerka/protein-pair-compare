@@ -12,6 +12,16 @@ import {
 } from "../src/bio/sequence";
 import { computeStructureLayer } from "../src/bio/structure";
 import { computeZeropLayer } from "../src/bio/zerop";
+import {
+  tierBlosum,
+  tierConformal,
+  tierEcLevel,
+  tierPlmEba,
+  tierSeqIdentity,
+  tierStructProx,
+  tierTmScore,
+  tierZeropCos,
+} from "../src/ui/thresholds";
 import { BOS_D_5_EPITOPES } from "../src/ui/presets";
 
 async function runTests() {
@@ -166,6 +176,38 @@ async function runTests() {
   assert.ok(cprEnz.pCalibrated > 0.9 && cprEnz.passesFdr);
   const vaSanity = vennAbersPredict([0.1, 0.2, 0.3, 0.7, 0.8, 0.9], [0, 0, 0, 1, 1, 1], 0.85);
   assert.ok(vaSanity.p0 >= 0 && vaSanity.p0 <= vaSanity.p1 && vaSanity.p1 <= 1);
+
+  console.log("8. Testing Protein B-axis arrays and threshold color classifiers...");
+  assert.equal(strEnz.nearestDist1dB.length, pChymo.seq.length);
+  assert.equal(strEnz.alignedDist1dB.length, pChymo.seq.length);
+  assert.equal(strEnz.alignedPairA.length, pChymo.seq.length);
+  assert.equal(zpEnz.cosMatrix.length, pTrypsin.seq.length * pChymo.seq.length);
+  assert.ok(enzRes.activeSiteResnumsB.size >= 3, "Expected UniProt active sites on Protein B (chymotrypsinogen)");
+  assert.equal(tierSeqIdentity(45), "high");
+  assert.equal(tierSeqIdentity(25), "mid");
+  assert.equal(tierSeqIdentity(12), "low");
+  assert.equal(tierBlosum(5), "high");
+  assert.equal(tierBlosum(1), "mid");
+  assert.equal(tierBlosum(-2), "low");
+  assert.equal(tierTmScore(0.72), "high");
+  assert.equal(tierTmScore(0.35), "mid");
+  assert.equal(tierTmScore(0.12), "low");
+  assert.equal(tierStructProx(0.8), "high");
+  assert.equal(tierStructProx(0.6), "mid");
+  assert.equal(tierStructProx(0.3), "low");
+  assert.equal(tierPlmEba(2.5), "high");
+  assert.equal(tierPlmEba(1.4), "mid");
+  assert.equal(tierPlmEba(0.2), "low");
+  assert.equal(tierZeropCos(0.65), "high");
+  assert.equal(tierZeropCos(0.32), "mid");
+  assert.equal(tierZeropCos(0.05), "low");
+  assert.equal(tierConformal(0.95, true, true), "high");
+  assert.equal(tierConformal(0.62, false, true), "mid");
+  assert.equal(tierConformal(0.12, false, false), "low");
+  assert.equal(tierEcLevel(3), "high");
+  assert.equal(tierEcLevel(1), "mid");
+  assert.equal(tierEcLevel(0), "low");
+  assert.equal(tierEcLevel(null), "neutral");
 
   console.log("ALL BIO-CORE TESTS PASSED!");
 }

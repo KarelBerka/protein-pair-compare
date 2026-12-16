@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
@@ -49,10 +49,19 @@ def _num_or_none(val: Any, ndigits: int = 3) -> float | None:
     return round(float(val), ndigits)
 
 
-def build_pdbekb_payload(result: ComparisonResult) -> dict[str, Any]:
+def build_pdbekb_payload(result: ComparisonResult, *, reference: Literal["A", "B"] = "A") -> dict[str, Any]:
     """Serialize a ComparisonResult into the compact JSON payload consumed by the PDBe-KB JS viewer."""
+    if reference not in ("A", "B"):
+        raise ValueError(f"reference must be 'A' or 'B', got {reference!r}")
+    is_ref_a = reference == "A"
+    axis_role = "A" if is_ref_a else "B"
+    partner_role = "B" if is_ref_a else "A"
+
     prot_a = result.prot_a
     prot_b = result.prot_b
+    ref_prot = prot_a if is_ref_a else prot_b
+    partner_prot = prot_b if is_ref_a else prot_a
+
     seq_res = result.seq_res
     struct_res = result.struct_res
     plm_res = result.plm_res
@@ -61,105 +70,147 @@ def build_pdbekb_payload(result: ComparisonResult) -> dict[str, Any]:
     if1_res = result.if1_res
     conformal_res = result.conformal_res
     has_plm = plm_res is not None
-    zs = plm_res.get("zero_shot") if has_plm else None
+    zs = plm_res.get("zero_shot") if (has_plm and is_ref_a) else None
     has_zero_shot = zs is not None
     has_enzyme = enzyme_res is not None
     has_creep = bool(enzyme_res and enzyme_res.get("creep") is not None)
     has_allergen = bool(result.include_allergenicity and seq_res.get("fao_80") and seq_res.get("kmers"))
     has_zerop = zerop_res is not None
-    has_if1 = if1_res is not None
+    has_if1 = (if1_res is not None) and is_ref_a
     has_conformal = conformal_res is not None
 
     family_labels = {"esm2": "ESM-2", "esmc": "ESM-C", "prostt5": "ProstT5"}
     plm_family_label = family_labels.get(plm_res.get("model_family", "esm2"), "pLM") if has_plm else None
 
-    la = len(prot_a["seq"])
+    n_ref = len(ref_prot["seq"])
     if has_plm:
-        la = min(la, plm_res["eba_matrix"].shape[0])
+        n_ref = min(n_ref, plm_res["eba_matrix"].shape[0 if is_ref_a else 1])
 
-    resnums_a = [int(x) for x in prot_a["resnums"][:la]]
-    resnums_b = [int(x) for x in prot_b["resnums"]]
-    seq_a = prot_a["seq"][:la]
-    seq_b = prot_b["seq"]
+    resnums_ref = [int(x) for x in ref_prot["resnums"][:n_ref]]
+    resnums_partner = [int(x) for x in partner_prot["resnums"]]
+    seq_ref = ref_prot["seq"][:n_ref]
+    seq_partner = partner_prot["seq"]
 
-    blosum_row_max = np.max(seq_res["seq_matrix"][:la], axis=1)
-    struct_aligned_sim = 1.0 / (1.0 + (struct_res["aligned_dist_1d"][:la] / 5.0) ** 2)
-    struct_nearest_sim = 1.0 / (1.0 + (struct_res["nearest_dist_1d"][:la] / 5.0) ** 2)
+    if is_ref_a:
+        blosum_global_1d = seq_res["global_blosum_1d"][:n_ref]
+        blosum_local_1d = seq_res["local_blosum_1d"][:n_ref]
+        win_ident_1d = seq_res["local_win_ident_1d"][:n_ref]
+        blosum_row_max = np.max(seq_res["seq_matrix"][:n_ref], axis=1)
+        dist_aligned_1d = struct_res["aligned_dist_1d"][:n_ref]
+        dist_nearest_1d = struct_res["nearest_dist_1d"][:n_ref]
+        tm_pair_arr = struct_res["aligned_pair_b"]
+        seq_global_pair_arr = seq_res["global_pair_b"]
+        seq_local_pair_arr = seq_res["local_pair_b"]
+        zerop_pair_arr = zerop_res["pair_b_1d"] if has_zerop else None
+        zerop_cos_aln_1d = zerop_res["cos_aligned_1d"][:n_ref] if has_zerop else None
+        zerop_cos_max_1d = zerop_res["cos_max_1d"][:n_ref] if has_zerop else None
+        plm_pair_arr = plm_res["plm_pair_b"] if has_plm else None
+        plm_eba_aln_1d = plm_res["plm_eba_aligned_1d"][:n_ref] if has_plm else None
+        plm_cos_aln_1d = plm_res["plm_cos_aligned_1d"][:n_ref] if has_plm else None
+        eba_row_max = np.max(plm_res["eba_matrix"][:n_ref], axis=1) if has_plm else None
+        cos_row_max = np.max(plm_res["cos_matrix"][:n_ref], axis=1) if has_plm else None
+    else:
+        blosum_global_1d = seq_res["global_blosum_1d_b"][:n_ref]
+        blosum_local_1d = seq_res["local_blosum_1d_b"][:n_ref]
+        win_ident_1d = seq_res["local_win_ident_1d_b"][:n_ref]
+        blosum_row_max = np.max(seq_res["seq_matrix"][:, :n_ref], axis=0)
+        dist_aligned_1d = struct_res["aligned_dist_1d_b"][:n_ref]
+        dist_nearest_1d = struct_res["nearest_dist_1d_b"][:n_ref]
+        tm_pair_arr = struct_res["aligned_pair_a"]
+        seq_global_pair_arr = seq_res["global_pair_a"]
+        seq_local_pair_arr = seq_res["local_pair_a"]
+        zerop_pair_arr = zerop_res["pair_a_1d"] if has_zerop else None
+        zerop_cos_aln_1d = zerop_res["cos_aligned_1d_b"][:n_ref] if has_zerop else None
+        zerop_cos_max_1d = zerop_res["cos_max_1d_b"][:n_ref] if has_zerop else None
+        plm_pair_arr = plm_res["plm_pair_a"] if has_plm else None
+        plm_eba_aln_1d = plm_res["plm_eba_aligned_1d_b"][:n_ref] if has_plm else None
+        plm_cos_aln_1d = plm_res["plm_cos_aligned_1d_b"][:n_ref] if has_plm else None
+        eba_row_max = np.max(plm_res["eba_matrix"][:, :n_ref], axis=0) if has_plm else None
+        cos_row_max = np.max(plm_res["cos_matrix"][:, :n_ref], axis=0) if has_plm else None
 
-    seq_norm = np.clip((np.nan_to_num(seq_res["global_blosum_1d"][:la], nan=-4.0) + 4.0) / 12.0, 0.0, 1.0)
+    struct_aligned_sim = 1.0 / (1.0 + (dist_aligned_1d / 5.0) ** 2)
+    struct_nearest_sim = 1.0 / (1.0 + (dist_nearest_1d / 5.0) ** 2)
+
+    seq_norm = np.clip((np.nan_to_num(blosum_global_1d, nan=-4.0) + 4.0) / 12.0, 0.0, 1.0)
     struct_norm = np.where(np.isfinite(struct_aligned_sim), struct_aligned_sim, struct_nearest_sim * 0.45)
 
-    if has_plm:
-        eba_row_max = np.max(plm_res["eba_matrix"][:la], axis=1)
-        cos_row_max = np.max(plm_res["cos_matrix"][:la], axis=1)
-        eba_for_norm = np.where(
-            np.isfinite(plm_res["plm_eba_aligned_1d"][:la]),
-            plm_res["plm_eba_aligned_1d"][:la],
-            eba_row_max * 0.65,
-        )
+    if has_plm and plm_eba_aln_1d is not None and eba_row_max is not None:
+        eba_for_norm = np.where(np.isfinite(plm_eba_aln_1d), plm_eba_aln_1d, eba_row_max * 0.65)
         plm_norm = np.clip((eba_for_norm + 0.5) / 4.5, 0.0, 1.0)
     else:
-        eba_row_max = None
-        cos_row_max = None
         plm_norm = None
 
     def _pair_label(pair_arr: np.ndarray, idx: int) -> list[Any] | None:
         j = int(pair_arr[idx])
-        if j < 0 or j >= len(seq_b):
+        if j < 0 or j >= len(seq_partner):
             return None
-        return [seq_b[j], resnums_b[j], round(float(seq_res["seq_matrix"][idx, j]), 1)]
+        b_score = float(seq_res["seq_matrix"][idx, j] if is_ref_a else seq_res["seq_matrix"][j, idx])
+        return [seq_partner[j], resnums_partner[j], round(b_score, 1)]
 
-    reg_set = result.highlight_regions_a
-    reg_indices = [i for i, rn in enumerate(resnums_a) if reg_set and rn in reg_set]
+    if is_ref_a:
+        reg_set = result.highlight_regions_a
+    elif result.highlight_regions_a:
+        reg_set = {
+            int(prot_b["resnums"][j])
+            for i, j in struct_res["aligned_pairs"]
+            if int(prot_a["resnums"][i]) in result.highlight_regions_a
+        }
+    else:
+        reg_set = set()
+    reg_indices = [i for i, rn in enumerate(resnums_ref) if reg_set and rn in reg_set]
     reg_spans = [
         {
             "start": s,
             "end": e,
-            "resStart": resnums_a[s],
-            "resEnd": resnums_a[e],
-            "label": f"{resnums_a[s]}–{resnums_a[e]}" if s != e else f"{resnums_a[s]}",
+            "resStart": resnums_ref[s],
+            "resEnd": resnums_ref[e],
+            "label": f"{resnums_ref[s]}–{resnums_ref[e]}" if s != e else f"{resnums_ref[s]}",
         }
         for s, e in _merge_contiguous_indices(reg_indices)
     ]
 
     active_site_spans: list[dict[str, Any]] = []
     if has_enzyme:
-        for site in prot_a.get("active_sites") or []:
+        for site in ref_prot.get("active_sites") or []:
             s_rn = int(site["start"])
             e_rn = int(site.get("end", s_rn))
-            matched = [i for i, rn in enumerate(resnums_a) if s_rn <= rn <= e_rn]
+            matched = [i for i, rn in enumerate(resnums_ref) if s_rn <= rn <= e_rn]
             if not matched:
                 continue
             ms, me = matched[0], matched[-1]
             lbl = (
-                f"{seq_a[ms]}{resnums_a[ms]}"
+                f"{seq_ref[ms]}{resnums_ref[ms]}"
                 if ms == me
-                else f"{resnums_a[ms]}–{resnums_a[me]}"
+                else f"{resnums_ref[ms]}–{resnums_ref[me]}"
             )
             active_site_spans.append({
                 "start": ms,
                 "end": me,
-                "resStart": resnums_a[ms],
-                "resEnd": resnums_a[me],
+                "resStart": resnums_ref[ms],
+                "resEnd": resnums_ref[me],
                 "label": lbl,
                 "desc": str(site.get("description") or "Active site"),
             })
     has_active_sites = len(active_site_spans) > 0
 
-    tm_indices = [i for i in range(la) if int(struct_res["aligned_pair_b"][i]) >= 0]
+    tm_indices = [i for i in range(n_ref) if int(tm_pair_arr[i]) >= 0]
     tm_spans = [
-        {"start": s, "end": e, "label": f"3D block {resnums_a[s]}–{resnums_a[e]}"}
+        {"start": s, "end": e, "label": f"3D block {resnums_ref[s]}–{resnums_ref[e]}"}
         for s, e in _merge_contiguous_indices(tm_indices)
     ]
 
     kmer_spans = (
         [
             {
-                "start": r["idx_a_start"],
-                "end": r["idx_a_end"],
+                "start": r["idx_a_start"] if is_ref_a else r["idx_b_start"],
+                "end": r["idx_a_end"] if is_ref_a else r["idx_b_end"],
                 "len": r["length"],
                 "peptide": r["peptide"],
-                "label": f"{r['peptide']} ({r['length']} AA, B:{r['pos_b']}–{r['pos_b_end']})",
+                "label": (
+                    f"{r['peptide']} ({r['length']} AA, B:{r['pos_b']}–{r['pos_b_end']})"
+                    if is_ref_a
+                    else f"{r['peptide']} ({r['length']} AA, A:{r['pos_a']}–{r['pos_a_end']})"
+                ),
             }
             for r in seq_res["kmers"]["exact_runs_6plus"]
         ]
@@ -171,8 +222,8 @@ def build_pdbekb_payload(result: ComparisonResult) -> dict[str, Any]:
         [
             {
                 "rank": m["rank"],
-                "start": m["idx_a_start"],
-                "end": m["idx_a_end"],
+                "start": m["idx_a_start"] if is_ref_a else m["idx_b_start"],
+                "end": m["idx_a_end"] if is_ref_a else m["idx_b_end"],
                 "resAStart": m["res_a"][0],
                 "resAEnd": m["res_a"][-1],
                 "resBStart": m["res_b"][0],
@@ -194,7 +245,7 @@ def build_pdbekb_payload(result: ComparisonResult) -> dict[str, Any]:
     )
 
     fao_span = None
-    if has_allergen:
+    if has_allergen and is_ref_a:
         fao_idx = seq_res["fao_80"].get("best_window_idx_a")
         if fao_idx is not None:
             fao_span = {
@@ -203,39 +254,41 @@ def build_pdbekb_payload(result: ComparisonResult) -> dict[str, Any]:
                 "pct": round(float(seq_res["fao_80"]["max_80aa_identity_pct"]), 1),
             }
 
-    has_rsa = bool(np.any(np.isfinite(prot_a["rsa"][:la])))
-    has_ss = any(c in {"H", "G", "E"} for c in prot_a["ss"][:la])
+    has_rsa = bool(np.any(np.isfinite(ref_prot["rsa"][:n_ref])))
+    has_ss = any(c in {"H", "G", "E"} for c in ref_prot["ss"][:n_ref])
 
     pairs_map: dict[str, Any] = {
-        "tm": [_pair_label(struct_res["aligned_pair_b"], i) for i in range(la)],
-        "seqGlobal": [_pair_label(seq_res["global_pair_b"], i) for i in range(la)],
-        "seqLocal": [_pair_label(seq_res["local_pair_b"], i) for i in range(la)],
+        "tm": [_pair_label(tm_pair_arr, i) for i in range(n_ref)],
+        "seqGlobal": [_pair_label(seq_global_pair_arr, i) for i in range(n_ref)],
+        "seqLocal": [_pair_label(seq_local_pair_arr, i) for i in range(n_ref)],
     }
-    if has_zerop:
-        pairs_map["zerop"] = [_pair_label(zerop_res["pair_b_1d"], i) for i in range(la)]
-    if has_plm:
-        pairs_map["plm"] = [_pair_label(plm_res["plm_pair_b"], i) for i in range(la)]
+    if has_zerop and zerop_pair_arr is not None:
+        pairs_map["zerop"] = [_pair_label(zerop_pair_arr, i) for i in range(n_ref)]
+    if has_plm and plm_pair_arr is not None:
+        pairs_map["plm"] = [_pair_label(plm_pair_arr, i) for i in range(n_ref)]
 
     return {
+        "axisRole": axis_role,
+        "partnerRole": partner_role,
         "protA": {
-            "id": prot_a["id"],
-            "label": prot_a["label"],
-            "organism": prot_a["organism"],
-            "isAlphaFold": bool(prot_a.get("is_alphafold", False)),
-            "length": la,
-            "seq": seq_a,
-            "resnums": resnums_a,
-            "ss": prot_a["ss"][:la],
-            "plddt": [_num_or_none(x, 1) for x in prot_a["plddt"][:la]],
-            "rsa": [_num_or_none(x, 1) for x in prot_a["rsa"][:la]],
+            "id": ref_prot["id"],
+            "label": ref_prot["label"],
+            "organism": ref_prot["organism"],
+            "isAlphaFold": bool(ref_prot.get("is_alphafold", False)),
+            "length": n_ref,
+            "seq": seq_ref,
+            "resnums": resnums_ref,
+            "ss": ref_prot["ss"][:n_ref],
+            "plddt": [_num_or_none(x, 1) for x in ref_prot["plddt"][:n_ref]],
+            "rsa": [_num_or_none(x, 1) for x in ref_prot["rsa"][:n_ref]],
         },
         "protB": {
-            "id": prot_b["id"],
-            "label": prot_b["label"],
-            "organism": prot_b["organism"],
-            "length": len(seq_b),
+            "id": partner_prot["id"],
+            "label": partner_prot["label"],
+            "organism": partner_prot["organism"],
+            "length": len(seq_partner),
         },
-        "regionsLabel": result.regions_label,
+        "regionsLabel": result.regions_label if is_ref_a else f"{result.regions_label} (mapped A→B)",
         "summary": {
             "seqIdent": round(float(seq_res["global_identity_minlen_pct"]), 1),
             "fao80": round(float(seq_res["fao_80"]["max_80aa_identity_pct"]), 1) if has_allergen else None,
@@ -287,31 +340,31 @@ def build_pdbekb_payload(result: ComparisonResult) -> dict[str, Any]:
             "hasMotifs": len(motif_spans) > 0,
         },
         "tracks": {
-            "ssRuns": _ss_runs(prot_a["ss"][:la]),
+            "ssRuns": _ss_runs(ref_prot["ss"][:n_ref]),
             "regions": reg_spans,
             "activeSites": active_site_spans,
             "tmSpans": tm_spans,
             "kmers": kmer_spans,
             "motifs": motif_spans,
             "faoWindow": fao_span,
-            "blosumGlobal": [_num_or_none(x, 1) for x in seq_res["global_blosum_1d"][:la]],
-            "blosumLocal": [_num_or_none(x, 1) for x in seq_res["local_blosum_1d"][:la]],
+            "blosumGlobal": [_num_or_none(x, 1) for x in blosum_global_1d],
+            "blosumLocal": [_num_or_none(x, 1) for x in blosum_local_1d],
             "blosumMax": [_num_or_none(x, 1) for x in blosum_row_max],
-            "winIdent": [_num_or_none(x, 1) for x in seq_res["local_win_ident_1d"][:la]],
-            "distAligned": [_num_or_none(x, 2) for x in struct_res["aligned_dist_1d"][:la]],
-            "distNearest": [_num_or_none(x, 2) for x in struct_res["nearest_dist_1d"][:la]],
+            "winIdent": [_num_or_none(x, 1) for x in win_ident_1d],
+            "distAligned": [_num_or_none(x, 2) for x in dist_aligned_1d],
+            "distNearest": [_num_or_none(x, 2) for x in dist_nearest_1d],
             "simAligned": [_num_or_none(x, 3) for x in struct_aligned_sim],
             "simNearest": [_num_or_none(x, 3) for x in struct_nearest_sim],
-            "ebaAligned": [_num_or_none(x, 2) for x in plm_res["plm_eba_aligned_1d"][:la]] if has_plm else None,
+            "ebaAligned": [_num_or_none(x, 2) for x in plm_eba_aln_1d] if plm_eba_aln_1d is not None else None,
             "ebaMax": [_num_or_none(x, 2) for x in eba_row_max] if eba_row_max is not None else None,
-            "cosAligned": [_num_or_none(x, 3) for x in plm_res["plm_cos_aligned_1d"][:la]] if has_plm else None,
+            "cosAligned": [_num_or_none(x, 3) for x in plm_cos_aln_1d] if plm_cos_aln_1d is not None else None,
             "cosMax": [_num_or_none(x, 3) for x in cos_row_max] if cos_row_max is not None else None,
-            "zsDllr": [_num_or_none(x, 2) for x in zs["dllr_1d"][:la]] if has_zero_shot else None,
-            "zsEntropy": [_num_or_none(x, 2) for x in zs["entropy_1d"][:la]] if has_zero_shot else None,
-            "zeropCosAligned": [_num_or_none(x, 3) for x in zerop_res["cos_aligned_1d"][:la]] if has_zerop else None,
-            "zeropCosMax": [_num_or_none(x, 3) for x in zerop_res["cos_max_1d"][:la]] if has_zerop else None,
-            "if1Dllr": [_num_or_none(x, 2) for x in if1_res["if1_dllr_1d"][:la]] if has_if1 else None,
-            "if1Entropy": [_num_or_none(x, 2) for x in if1_res["if1_entropy_1d"][:la]] if has_if1 else None,
+            "zsDllr": [_num_or_none(x, 2) for x in zs["dllr_1d"][:n_ref]] if has_zero_shot else None,
+            "zsEntropy": [_num_or_none(x, 2) for x in zs["entropy_1d"][:n_ref]] if has_zero_shot else None,
+            "zeropCosAligned": [_num_or_none(x, 3) for x in zerop_cos_aln_1d] if zerop_cos_aln_1d is not None else None,
+            "zeropCosMax": [_num_or_none(x, 3) for x in zerop_cos_max_1d] if zerop_cos_max_1d is not None else None,
+            "if1Dllr": [_num_or_none(x, 2) for x in if1_res["if1_dllr_1d"][:n_ref]] if has_if1 else None,
+            "if1Entropy": [_num_or_none(x, 2) for x in if1_res["if1_entropy_1d"][:n_ref]] if has_if1 else None,
             "consSeq": [_num_or_none(x, 3) for x in seq_norm],
             "consStruct": [_num_or_none(x, 3) for x in struct_norm],
             "consPlm": [_num_or_none(x, 3) for x in plm_norm] if plm_norm is not None else None,
@@ -326,28 +379,20 @@ def build_pdbekb_widget_html(
     standalone: bool = False,
     widget_id: str | None = None,
     hide_header: bool = False,
+    reference: Literal["A", "B"] = "A",
 ) -> str:
     """Build a self-contained interactive PDBe-KB (ProtVista/Nightingale)-style HTML/SVG/JS widget."""
-    payload = build_pdbekb_payload(result)
+    payload = build_pdbekb_payload(result, reference=reference)
     uid = widget_id or ("pdbekb_" + uuid.uuid4().hex[:10])
     data_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
     header_display = "display:none;" if hide_header else ""
+    partner_role = payload["partnerRole"]
     plm_fam = payload["summary"].get("plmFamily") or "pLM"
     zerop_option = '<option value="zerop">0p (Cα geometry)</option>' if payload["flags"]["hasZerop"] else ""
     plm_option = f'<option value="plm">pLM ({plm_fam} EBA)</option>' if payload["flags"]["hasPlm"] else ""
-    zerop_legend = (
-        '<span><i class="pk-swatch" style="background:#0891b2;"></i>0p Cα cosine</span>'
-        if payload["flags"]["hasZerop"]
-        else ""
-    )
     if1_legend = (
         '<span><i class="pk-swatch" style="background:#b91c1c;"></i>ESM-IF1 3D ΔLLR (≤−2)</span>'
         if payload["flags"]["hasIf1"]
-        else ""
-    )
-    plm_legend = (
-        '<span><i class="pk-swatch" style="background:#9333ea;"></i>pLM EBA Z</span>'
-        if payload["flags"]["hasPlm"]
         else ""
     )
     zs_legend = (
@@ -409,8 +454,9 @@ def build_pdbekb_widget_html(
     font-weight: 600;
     white-space: nowrap;
   }}
-  #{uid} .pk-badge.pos {{ background: rgba(245, 158, 11, 0.32); border-color: rgba(253, 224, 71, 0.65); }}
-  #{uid} .pk-badge.good {{ background: rgba(16, 185, 129, 0.28); border-color: rgba(110, 231, 183, 0.65); }}
+  #{uid} .pk-badge.pos, #{uid} .pk-badge.warn {{ background: rgba(245, 158, 11, 0.34); border-color: rgba(253, 224, 71, 0.72); }}
+  #{uid} .pk-badge.good {{ background: rgba(16, 185, 129, 0.30); border-color: rgba(110, 231, 183, 0.72); }}
+  #{uid} .pk-badge.low {{ background: rgba(239, 68, 68, 0.30); border-color: rgba(252, 165, 165, 0.72); }}
   #{uid} .pk-toolbar {{
     background: #f8fafc;
     border-bottom: 1px solid #e2e8f0;
@@ -570,7 +616,7 @@ def build_pdbekb_widget_html(
     <button class="pk-btn" data-action="zoom-active" style="display:none;">Active Sites</button>
     <button class="pk-btn" data-action="zoom-motif" style="display:none;">Motif #1</button>
     <div class="pk-sep"></div>
-    <label style="color:#475569;">Pairing B:</label>
+    <label style="color:#475569;">Pairing {partner_role}:</label>
     <select class="pk-select" data-role="pair-mode">
       <option value="tm">TM-align (3D)</option>
       {zerop_option}
@@ -601,10 +647,10 @@ def build_pdbekb_widget_html(
     <span><i class="pk-swatch" style="background:#65cbf3;"></i>70–90</span>
     <span><i class="pk-swatch" style="background:#ffdb13;"></i>50–70</span>
     <span><i class="pk-swatch" style="background:#ff7d45;"></i>&lt;50</span>
-    <span><i class="pk-swatch" style="background:#16a34a;"></i>3D proximity</span>
-    {zerop_legend}
+    <span><i class="pk-swatch" style="background:#059669;"></i>High (above threshold)</span>
+    <span><i class="pk-swatch" style="background:#d97706;"></i>Moderate / twilight</span>
+    <span><i class="pk-swatch" style="background:#dc2626;"></i>Low (below threshold)</span>
     {if1_legend}
-    {plm_legend}
     {zs_legend}
   </div>
 
@@ -642,25 +688,28 @@ def build_pdbekb_widget_html(
     plotW: 820,
   }};
 
-  // Header & metric badges
+  const AXIS_ROLE = DATA.axisRole || "A";
+  const PARTNER_ROLE = DATA.partnerRole || "B";
+
+  // Header & metric badges (colored by similarity thresholds: good=high, warn=moderate, low=low)
   root.querySelector('[data-role="title"]').textContent =
     `${{DATA.protA.id}} (${{DATA.protA.label}})  vs.  ${{DATA.protB.id}} (${{DATA.protB.label}})`;
   root.querySelector('[data-role="subtitle"]').textContent =
-    `Reference axis: Protein A (${{N}} AA, ${{DATA.protA.organism}})  •  Target Protein B (${{DATA.protB.length}} AA, ${{DATA.protB.organism}})`;
+    `Reference axis: Protein ${{AXIS_ROLE}} (${{N}} AA, ${{DATA.protA.organism}})  •  Compared vs. Protein ${{PARTNER_ROLE}} (${{DATA.protB.length}} AA, ${{DATA.protB.organism}})`;
 
   const badgesEl = root.querySelector('[data-role="badges"]');
   const s = DATA.summary;
   const badgeDefs = [
-    {{ txt: `Seq. identity: ${{s.seqIdent}}%`, cls: "" }},
-    ...(DATA.flags.hasAllergen ? [{{ txt: `FAO/WHO 80-AA: ${{s.fao80}}%`, cls: s.faoPos ? "pos" : "" }}] : []),
-    {{ txt: `TM-score: ${{s.tmMax}} (RMSD ${{s.rmsd}} Å)`, cls: s.tmMax >= 0.5 ? "good" : "" }},
-    ...(DATA.flags.hasZerop && s.zeropFoldP !== null ? [{{ txt: `0p P(Fold): ${{s.zeropFoldP}} (Sfam: ${{s.zeropSfamP}})`, cls: (s.zeropSfamP ?? 0) >= 0.5 ? "good" : "" }}] : []),
-    ...(DATA.flags.hasIf1 && s.if1DeltaLl !== null ? [{{ txt: `ESM-IF1 ΔLL: ${{s.if1DeltaLl}}`, cls: s.if1DeltaLl <= -0.5 ? "pos" : "good" }}] : []),
-    ...(DATA.flags.hasConformal && s.cprProb !== null ? [{{ txt: `CPR P: ${{s.cprProb}} [${{s.cprP0}}–${{s.cprP1}}]`, cls: s.cprFdr ? "good" : (s.cprFnr ? "pos" : "") }}] : []),
-    ...(DATA.flags.hasPlm ? [{{ txt: `${{s.plmFamily || "pLM"}} EBA Z: ${{s.ebaMean}}`, cls: s.ebaMean >= 2.0 ? "good" : "" }}] : []),
-    ...(DATA.flags.hasZeroShot && s.zsMeanDllr !== null ? [{{ txt: `Mean ΔLLR: ${{s.zsMeanDllr}}`, cls: s.zsMeanDllr <= -2.0 ? "pos" : "" }}] : []),
-    ...(DATA.flags.hasEnzyme && s.ecLevel !== null ? [{{ txt: `EC match: L${{s.ecLevel}}/4`, cls: s.ecLevel >= 3 ? "good" : "" }}] : []),
-    ...(DATA.flags.hasCreep && s.creepCos !== null ? [{{ txt: `CREEP cos: ${{s.creepCos}}`, cls: s.creepCos >= 0.6 ? "good" : "" }}] : []),
+    {{ txt: `Seq. identity: ${{s.seqIdent}}%`, cls: s.seqIdent >= 35 ? "good" : (s.seqIdent >= 20 ? "warn" : "low") }},
+    ...(DATA.flags.hasAllergen ? [{{ txt: `FAO/WHO 80-AA: ${{s.fao80}}%`, cls: s.faoPos ? "good" : ((s.fao80 ?? 0) >= 25 ? "warn" : "low") }}] : []),
+    {{ txt: `TM-score: ${{s.tmMax}} (RMSD ${{s.rmsd}} Å)`, cls: s.tmMax >= 0.5 ? "good" : (s.tmMax >= 0.17 ? "warn" : "low") }},
+    ...(DATA.flags.hasZerop && s.zeropFoldP !== null ? [{{ txt: `0p P(Fold): ${{s.zeropFoldP}} (Sfam: ${{s.zeropSfamP}})`, cls: s.zeropFoldP >= 0.8 ? "good" : (s.zeropFoldP >= 0.5 ? "warn" : "low") }}] : []),
+    ...(DATA.flags.hasIf1 && s.if1DeltaLl !== null ? [{{ txt: `ESM-IF1 ΔLL: ${{s.if1DeltaLl}}`, cls: s.if1DeltaLl <= -0.5 ? "low" : (s.if1DeltaLl <= -0.2 ? "warn" : "good") }}] : []),
+    ...(DATA.flags.hasConformal && s.cprProb !== null ? [{{ txt: `CPR P: ${{s.cprProb}} [${{s.cprP0}}–${{s.cprP1}}]`, cls: (s.cprFdr || s.cprProb >= 0.8) ? "good" : ((s.cprFnr || s.cprProb >= 0.5) ? "warn" : "low") }}] : []),
+    ...(DATA.flags.hasPlm ? [{{ txt: `${{s.plmFamily || "pLM"}} EBA Z: ${{s.ebaMean}}`, cls: (s.ebaMean ?? 0) >= 2.0 ? "good" : ((s.ebaMean ?? 0) >= 1.0 ? "warn" : "low") }}] : []),
+    ...(DATA.flags.hasZeroShot && s.zsMeanDllr !== null ? [{{ txt: `Mean ΔLLR: ${{s.zsMeanDllr}}`, cls: s.zsMeanDllr <= -2.0 ? "low" : (s.zsMeanDllr < -0.5 ? "warn" : "good") }}] : []),
+    ...(DATA.flags.hasEnzyme && s.ecLevel !== null ? [{{ txt: `EC match: L${{s.ecLevel}}/4`, cls: s.ecLevel >= 3 ? "good" : (s.ecLevel >= 1 ? "warn" : "low") }}] : []),
+    ...(DATA.flags.hasCreep && s.creepCos !== null ? [{{ txt: `CREEP cos: ${{s.creepCos}}`, cls: s.creepCos >= 0.7 ? "good" : (s.creepCos >= 0.4 ? "warn" : "low") }}] : []),
   ];
   badgeDefs.forEach(b => {{
     const span = document.createElement("span");
@@ -743,13 +792,13 @@ def build_pdbekb_widget_html(
   const SECTIONS = [
     {{
       id: "sec_struct_a",
-      title: "Structure & Surface (Protein A)",
+      title: `Structure & Surface (Protein ${{AXIS_ROLE}})`,
       tracks: [
         ...(DATA.flags.hasSs ? [{{ id: "ss", name: "Secondary Structure", meta: "DSSP H-bonds (H, G, E, C)", h: 28 }}] : []),
         ...(DATA.flags.hasRsa ? [{{ id: "rsa", name: "Solvent Accessibility (RSA)", meta: "Shrake-Rupley (0–100%, 20% cutoff)", h: 42 }}] : []),
         {{ id: "plddt", name: DATA.protA.isAlphaFold ? "Confidence (pLDDT)" : "B-factor", meta: DATA.protA.isAlphaFold ? "AlphaFold DB (0–100)" : "Experimental B-factor (Å²)", h: 22 }},
-        ...(DATA.flags.hasRegions ? [{{ id: "regions", name: `${{DATA.regionsLabel}} (A)`, meta: `${{DATA.tracks.regions.length}} segments`, h: 26 }}] : []),
-        ...(DATA.flags.hasActiveSites ? [{{ id: "active_sites", name: "Active Sites (UniProt)", meta: `${{DATA.tracks.activeSites.length}} catalytic sites (click to focus)`, h: 26 }}] : []),
+        ...(DATA.flags.hasRegions ? [{{ id: "regions", name: `${{DATA.regionsLabel}} (${{AXIS_ROLE}})`, meta: `${{DATA.tracks.regions.length}} segments`, h: 26 }}] : []),
+        ...(DATA.flags.hasActiveSites ? [{{ id: "active_sites", name: "Active Sites (UniProt)", meta: `${{DATA.tracks.activeSites.length}} catalytic sites in ${{AXIS_ROLE}} (click to focus)`, h: 26 }}] : []),
       ],
     }},
     {{
@@ -768,7 +817,7 @@ def build_pdbekb_widget_html(
         {{ id: "sim3d", name: "3D Cα Proximity", meta: "1 / (1 + (d/5)²)  •  dashed = nearest Cα", h: 46 }},
         {{ id: "dist3d", name: "Cα Distance (Å)", meta: "Heatmap strip (≤2 Å teal → >8 Å coral)", h: 22 }},
         {{ id: "tm_blocks", name: "TM-align Aligned Blocks", meta: `${{DATA.tracks.tmSpans.length}} structural blocks`, h: 24 }},
-        ...(DATA.flags.hasZerop ? [{{ id: "zerop_cos", name: "0p Cα Descriptor Cosine", meta: "55D ca_reflect (bars = 0p pair, line = max in B)", h: 42 }}] : []),
+        ...(DATA.flags.hasZerop ? [{{ id: "zerop_cos", name: "0p Cα Descriptor Cosine", meta: `55D ca_reflect (bars = 0p pair, line = max in ${{PARTNER_ROLE}})`, h: 42 }}] : []),
         ...(DATA.flags.hasIf1 ? [{{ id: "if1_dllr", name: "3D Inverse Folding (ESM-IF1 ΔLLR)", meta: "Backbone-conditioned substitution impact (dashed = −2)", h: 48 }}] : []),
       ],
     }},
@@ -776,9 +825,9 @@ def build_pdbekb_widget_html(
       id: "sec_plm",
       title: `3. pLM Similarity (${{DATA.summary.plmFamily || "pLM"}} & EBA Z-Score)`,
       tracks: [
-        {{ id: "eba", name: "pLM EBA Z-Score", meta: "Bars = local pLM, line = max in B (Z=2)", h: 50 }},
-        {{ id: "cos", name: "pLM Cosine Similarity", meta: "Per-residue cosine (aligned / max in B)", h: 22 }},
-        ...(DATA.flags.hasZeroShot ? [{{ id: "zs_dllr", name: "Zero-Shot Impact (ΔLLR)", meta: `Substitutions in B vs A (${{DATA.summary.zsMode}}, dashed = −2)`, h: 50 }}] : []),
+        {{ id: "eba", name: "pLM EBA Z-Score", meta: `Bars = local pLM, line = max in ${{PARTNER_ROLE}} (Z=2)`, h: 50 }},
+        {{ id: "cos", name: "pLM Cosine Similarity", meta: `Per-residue cosine (aligned / max in ${{PARTNER_ROLE}})`, h: 22 }},
+        ...(DATA.flags.hasZeroShot ? [{{ id: "zs_dllr", name: "Zero-Shot Impact (ΔLLR)", meta: `Substitutions in ${{PARTNER_ROLE}} vs ${{AXIS_ROLE}} (${{DATA.summary.zsMode}}, dashed = −2)`, h: 50 }}] : []),
         ...(DATA.flags.hasMotifs ? [{{ id: "motifs", name: "Top 5 pLM Motifs", meta: "Click a block to zoom in", h: 34 }}] : []),
       ],
     }}] : []),
@@ -825,8 +874,8 @@ def build_pdbekb_widget_html(
     return row;
   }}
 
-  makeRow("Navigation Overview", `Full chain (${{DATA.protA.resnums[0]}}–${{DATA.protA.resnums[N-1]}})`, 46, "pk-nav-row", "nav");
-  makeRow("Sequence A / Paired B", "Residue axis + letters on zoom", 60, "pk-seq-row", "seq");
+  makeRow("Navigation Overview", `Full chain ${{AXIS_ROLE}} (${{DATA.protA.resnums[0]}}–${{DATA.protA.resnums[N-1]}})`, 46, "pk-nav-row", "nav");
+  makeRow(`Sequence ${{AXIS_ROLE}} / Paired ${{PARTNER_ROLE}}`, "Residue axis + letters on zoom", 60, "pk-seq-row", "seq");
 
   SECTIONS.forEach(sec => {{
     const cat = document.createElement("div");
@@ -1086,17 +1135,20 @@ def build_pdbekb_widget_html(
     }}
     else if (tid === "blosum") {{
       const yZero = h * 0.66;
-      elSvg("line", {{ x1: 0, y1: yZero, x2: W, y2: yZero, stroke: "#94a3b8", "stroke-width": 1 }}, svg);
+      const yFour = yZero - (4 / 9) * (yZero - 4);
+      elSvg("line", {{ x1: 0, y1: yZero, x2: W, y2: yZero, stroke: "#d97706", "stroke-dasharray": "3,3", "stroke-width": 1 }}, svg);
+      elSvg("line", {{ x1: 0, y1: yFour, x2: W, y2: yFour, stroke: "#059669", "stroke-dasharray": "3,3", "stroke-width": 0.9 }}, svg);
       for (let i = s; i <= e; i++) {{
         const v = DATA.tracks.blosumGlobal[i];
         if (v === null || v === undefined) continue;
         const clamped = Math.max(-4, Math.min(9, v));
         const px = (clamped / 9) * (yZero - 4);
         if (clamped >= 0) {{
-          elSvg("rect", {{ x: idxToX(i), y: yZero - px, width: Math.max(0.9, rw - 0.3), height: px, fill: "#2563eb", opacity: 0.78 }}, svg);
+          const col = clamped >= 4 ? "#059669" : "#d97706";
+          elSvg("rect", {{ x: idxToX(i), y: yZero - px, width: Math.max(0.9, rw - 0.3), height: px, fill: col, opacity: 0.82 }}, svg);
         }} else {{
           const nh = (-clamped / 4) * (h - yZero - 3);
-          elSvg("rect", {{ x: idxToX(i), y: yZero, width: Math.max(0.9, rw - 0.3), height: nh, fill: "#f87171", opacity: 0.72 }}, svg);
+          elSvg("rect", {{ x: idxToX(i), y: yZero, width: Math.max(0.9, rw - 0.3), height: nh, fill: "#dc2626", opacity: 0.78 }}, svg);
         }}
       }}
       let pathD = "";
@@ -1110,7 +1162,7 @@ def build_pdbekb_widget_html(
         pathD += (open ? "L" : "M") + `${{x.toFixed(1)}},${{y.toFixed(1)}} `;
         open = true;
       }}
-      if (pathD) elSvg("path", {{ d: pathD, fill: "none", stroke: "#0f172a", "stroke-width": 1.4 }}, svg);
+      if (pathD) elSvg("path", {{ d: pathD, fill: "none", stroke: "#0f172a", "stroke-width": 1.3 }}, svg);
     }}
     else if (tid === "win_ident") {{
       if (DATA.flags.hasAllergen) {{
@@ -1121,21 +1173,17 @@ def build_pdbekb_widget_html(
             elSvg("rect", {{ x: idxToX(fs), y: 2, width: (fe - fs + 1) * rw, height: h - 4, fill: "rgba(245, 158, 11, 0.16)", stroke: "#f59e0b", "stroke-dasharray": "3,2", "stroke-width": 1 }}, svg);
           }}
         }}
-        const y35 = h - 4 - 0.35 * (h - 8);
-        elSvg("line", {{ x1: 0, y1: y35, x2: W, y2: y35, stroke: "#ef4444", "stroke-dasharray": "4,3", "stroke-width": 1 }}, svg);
       }}
-      let pts = `${{idxToX(s).toFixed(1)}},${{h-4}} `;
-      let lineD = "";
+      const y20 = h - 4 - 0.20 * (h - 8);
+      const y35 = h - 4 - 0.35 * (h - 8);
+      elSvg("line", {{ x1: 0, y1: y20, x2: W, y2: y20, stroke: "#d97706", "stroke-dasharray": "3,3", "stroke-width": 0.9 }}, svg);
+      elSvg("line", {{ x1: 0, y1: y35, x2: W, y2: y35, stroke: "#059669", "stroke-dasharray": "4,3", "stroke-width": 1.0 }}, svg);
       for (let i = s; i <= e; i++) {{
         const v = DATA.tracks.winIdent[i] ?? 0;
-        const x = idxToX(i) + rw * 0.5;
-        const y = h - 4 - (v / 100) * (h - 8);
-        pts += `${{x.toFixed(1)}},${{y.toFixed(1)}} `;
-        lineD += (i === s ? "M" : "L") + `${{x.toFixed(1)}},${{y.toFixed(1)}} `;
+        const bh = (v / 100) * (h - 8);
+        const col = v >= 35 ? "#059669" : (v >= 20 ? "#d97706" : "#dc2626");
+        elSvg("rect", {{ x: idxToX(i), y: h - 4 - bh, width: Math.max(0.9, rw - 0.25), height: bh, fill: col, opacity: 0.78 }}, svg);
       }}
-      pts += `${{(idxToX(e) + rw).toFixed(1)}},${{h-4}}`;
-      elSvg("polygon", {{ points: pts, fill: "rgba(37, 99, 235, 0.18)" }}, svg);
-      elSvg("path", {{ d: lineD, fill: "none", stroke: "#1d4ed8", "stroke-width": 1.6 }}, svg);
     }}
     else if (tid === "kmers") {{
       DATA.tracks.kmers.forEach(km => {{
@@ -1152,7 +1200,9 @@ def build_pdbekb_widget_html(
     }}
     else if (tid === "sim3d") {{
       const y05 = h - 4 - 0.5 * (h - 8);
-      elSvg("line", {{ x1: 0, y1: y05, x2: W, y2: y05, stroke: "#cbd5e1", "stroke-dasharray": "3,3", "stroke-width": 1 }}, svg);
+      const y0735 = h - 4 - 0.735 * (h - 8);
+      elSvg("line", {{ x1: 0, y1: y05, x2: W, y2: y05, stroke: "#d97706", "stroke-dasharray": "3,3", "stroke-width": 0.95 }}, svg);
+      elSvg("line", {{ x1: 0, y1: y0735, x2: W, y2: y0735, stroke: "#059669", "stroke-dasharray": "3,3", "stroke-width": 0.95 }}, svg);
       let nearD = "";
       for (let i = s; i <= e; i++) {{
         const v = DATA.tracks.simNearest[i] ?? 0;
@@ -1160,12 +1210,13 @@ def build_pdbekb_widget_html(
         const y = h - 4 - v * (h - 8);
         nearD += (i === s ? "M" : "L") + `${{x.toFixed(1)}},${{y.toFixed(1)}} `;
       }}
-      elSvg("path", {{ d: nearD, fill: "none", stroke: "#86efac", "stroke-width": 1.3, "stroke-dasharray": "3,2" }}, svg);
+      elSvg("path", {{ d: nearD, fill: "none", stroke: "#64748b", "stroke-width": 1.2, "stroke-dasharray": "3,2", opacity: 0.65 }}, svg);
       for (let i = s; i <= e; i++) {{
         const v = DATA.tracks.simAligned[i];
         if (v === null || v === undefined) continue;
         const bh = v * (h - 8);
-        elSvg("rect", {{ x: idxToX(i), y: h - 4 - bh, width: Math.max(0.9, rw - 0.25), height: bh, fill: "#16a34a", opacity: 0.8 }}, svg);
+        const col = v >= 0.735 ? "#059669" : (v >= 0.5 ? "#d97706" : "#dc2626");
+        elSvg("rect", {{ x: idxToX(i), y: h - 4 - bh, width: Math.max(0.9, rw - 0.25), height: bh, fill: col, opacity: 0.84 }}, svg);
       }}
     }}
     else if (tid === "dist3d") {{
@@ -1189,22 +1240,24 @@ def build_pdbekb_widget_html(
       const mapY = (val) => h - 4 - ((Math.max(yMin, Math.min(yMax, val)) - yMin) / (yMax - yMin)) * (h - 8);
       const y0 = mapY(0.0);
       elSvg("line", {{ x1: 0, y1: y0, x2: W, y2: y0, stroke: "#cbd5e1", "stroke-width": 0.9 }}, svg);
-      elSvg("line", {{ x1: 0, y1: mapY(0.5), x2: W, y2: mapY(0.5), stroke: "#67e8f9", "stroke-dasharray": "3,3", "stroke-width": 1 }}, svg);
+      elSvg("line", {{ x1: 0, y1: mapY(0.2), x2: W, y2: mapY(0.2), stroke: "#d97706", "stroke-dasharray": "3,3", "stroke-width": 0.9 }}, svg);
+      elSvg("line", {{ x1: 0, y1: mapY(0.5), x2: W, y2: mapY(0.5), stroke: "#059669", "stroke-dasharray": "3,3", "stroke-width": 0.95 }}, svg);
       let maxD = "";
       for (let i = s; i <= e; i++) {{
         const x = idxToX(i) + rw * 0.5;
         const y = mapY(zMax[i] ?? 0);
         maxD += (i === s ? "M" : "L") + `${{x.toFixed(1)}},${{y.toFixed(1)}} `;
       }}
-      elSvg("path", {{ d: maxD, fill: "none", stroke: "#22d3ee", "stroke-width": 1.3 }}, svg);
+      elSvg("path", {{ d: maxD, fill: "none", stroke: "#64748b", "stroke-width": 1.15, opacity: 0.55 }}, svg);
       for (let i = s; i <= e; i++) {{
         const v = zAln[i];
         if (v === null || v === undefined) continue;
         const yv = mapY(v);
+        const col = v >= 0.5 ? "#059669" : (v >= 0.2 ? "#d97706" : "#dc2626");
         if (v >= 0) {{
-          elSvg("rect", {{ x: idxToX(i), y: yv, width: Math.max(0.9, rw - 0.25), height: Math.max(1, y0 - yv), fill: "#0891b2", opacity: 0.82 }}, svg);
+          elSvg("rect", {{ x: idxToX(i), y: yv, width: Math.max(0.9, rw - 0.25), height: Math.max(1, y0 - yv), fill: col, opacity: 0.84 }}, svg);
         }} else {{
-          elSvg("rect", {{ x: idxToX(i), y: y0, width: Math.max(0.9, rw - 0.25), height: Math.max(1, yv - y0), fill: "#cbd5e1", opacity: 0.78 }}, svg);
+          elSvg("rect", {{ x: idxToX(i), y: y0, width: Math.max(0.9, rw - 0.25), height: Math.max(1, yv - y0), fill: "#dc2626", opacity: 0.78 }}, svg);
         }}
       }}
     }}
@@ -1240,7 +1293,8 @@ def build_pdbekb_widget_html(
       const yMin = -1.0, yMax = Math.max(4.5, ...eMaxArr.map(v => v ?? 0));
       const mapY = (val) => h - 4 - ((Math.max(yMin, Math.min(yMax, val)) - yMin) / (yMax - yMin)) * (h - 8);
 
-      elSvg("line", {{ x1: 0, y1: mapY(2.0), x2: W, y2: mapY(2.0), stroke: "#a855f7", "stroke-dasharray": "4,3", "stroke-width": 1 }}, svg);
+      elSvg("line", {{ x1: 0, y1: mapY(1.0), x2: W, y2: mapY(1.0), stroke: "#d97706", "stroke-dasharray": "3,3", "stroke-width": 0.9 }}, svg);
+      elSvg("line", {{ x1: 0, y1: mapY(2.0), x2: W, y2: mapY(2.0), stroke: "#059669", "stroke-dasharray": "4,3", "stroke-width": 1 }}, svg);
       const y0 = mapY(0.0);
       elSvg("line", {{ x1: 0, y1: y0, x2: W, y2: y0, stroke: "#cbd5e1", "stroke-width": 0.9 }}, svg);
 
@@ -1250,16 +1304,17 @@ def build_pdbekb_widget_html(
         const y = mapY(eMaxArr[i] ?? 0);
         maxD += (i === s ? "M" : "L") + `${{x.toFixed(1)}},${{y.toFixed(1)}} `;
       }}
-      elSvg("path", {{ d: maxD, fill: "none", stroke: "#e879f9", "stroke-width": 1.3 }}, svg);
+      elSvg("path", {{ d: maxD, fill: "none", stroke: "#64748b", "stroke-width": 1.15, opacity: 0.55 }}, svg);
 
       for (let i = s; i <= e; i++) {{
         const v = eAlnArr[i];
         if (v === null || v === undefined) continue;
         const yv = mapY(v);
+        const col = v >= 2.0 ? "#059669" : (v >= 1.0 ? "#d97706" : "#dc2626");
         if (v >= 0) {{
-          elSvg("rect", {{ x: idxToX(i), y: yv, width: Math.max(0.9, rw - 0.25), height: Math.max(1, y0 - yv), fill: "#7e22ce", opacity: 0.78 }}, svg);
+          elSvg("rect", {{ x: idxToX(i), y: yv, width: Math.max(0.9, rw - 0.25), height: Math.max(1, y0 - yv), fill: col, opacity: 0.84 }}, svg);
         }} else {{
-          elSvg("rect", {{ x: idxToX(i), y: y0, width: Math.max(0.9, rw - 0.25), height: Math.max(1, yv - y0), fill: "#cbd5e1", opacity: 0.8 }}, svg);
+          elSvg("rect", {{ x: idxToX(i), y: y0, width: Math.max(0.9, rw - 0.25), height: Math.max(1, yv - y0), fill: "#dc2626", opacity: 0.78 }}, svg);
         }}
       }}
     }}
@@ -1360,7 +1415,7 @@ def build_pdbekb_widget_html(
 
   function formatPairShort(p) {{
     if (!p) return "—";
-    return `${{AA3[p[0]] || p[0]}} ${{p[1]}} (B)`;
+    return `${{AA3[p[0]] || p[0]}} ${{p[1]}} (${{PARTNER_ROLE}})`;
   }}
 
   function renderTooltipContent(idx) {{

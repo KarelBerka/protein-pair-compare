@@ -261,20 +261,30 @@ def compute_sequence_layer(
         else None
     )
 
-    la = len(seq_a)
+    la, lb = len(seq_a), len(seq_b)
     global_pair_b = np.full(la, -1, dtype=int)
     global_ident_flag = np.zeros(la, dtype=float)
     global_blosum_1d = np.full(la, np.nan, dtype=float)
+    global_pair_a = np.full(lb, -1, dtype=int)
+    global_ident_flag_b = np.zeros(lb, dtype=float)
+    global_blosum_1d_b = np.full(lb, np.nan, dtype=float)
     for i, j in g_pairs:
         global_pair_b[i] = j
         global_ident_flag[i] = 1.0 if seq_a[i] == seq_b[j] else 0.0
         global_blosum_1d[i] = seq_matrix[i, j]
+        global_pair_a[j] = i
+        global_ident_flag_b[j] = 1.0 if seq_a[i] == seq_b[j] else 0.0
+        global_blosum_1d_b[j] = seq_matrix[i, j]
 
     local_pair_b = np.full(la, -1, dtype=int)
     local_blosum_1d = np.full(la, np.nan, dtype=float)
+    local_pair_a = np.full(lb, -1, dtype=int)
+    local_blosum_1d_b = np.full(lb, np.nan, dtype=float)
     for i, j in l_pairs:
         local_pair_b[i] = j
         local_blosum_1d[i] = seq_matrix[i, j]
+        local_pair_a[j] = i
+        local_blosum_1d_b[j] = seq_matrix[i, j]
 
     half_w = 5
     local_win_ident_1d = np.zeros(la, dtype=float)
@@ -282,6 +292,12 @@ def compute_sequence_layer(
         lo = max(0, i - half_w)
         hi = min(la, i + half_w + 1)
         local_win_ident_1d[i] = 100.0 * float(np.mean(global_ident_flag[lo:hi]))
+
+    local_win_ident_1d_b = np.zeros(lb, dtype=float)
+    for j in range(lb):
+        lo = max(0, j - half_w)
+        hi = min(lb, j + half_w + 1)
+        local_win_ident_1d_b[j] = 100.0 * float(np.mean(global_ident_flag_b[lo:hi]))
 
     return {
         "include_allergenicity": include_allergenicity,
@@ -292,6 +308,8 @@ def compute_sequence_layer(
         "global_pairs": g_pairs,
         "global_pair_b": global_pair_b,
         "global_blosum_1d": global_blosum_1d,
+        "global_pair_a": global_pair_a,
+        "global_blosum_1d_b": global_blosum_1d_b,
         "local_score": float(l_aln.score) if l_aln is not None else 0.0,
         "local_identity_pct": (100.0 * l_ident_count / l_aln_len) if l_pairs else 0.0,
         "local_similarity_pct": (100.0 * l_pos_count / l_aln_len) if l_pairs else 0.0,
@@ -301,6 +319,9 @@ def compute_sequence_layer(
         "local_pair_b": local_pair_b,
         "local_blosum_1d": local_blosum_1d,
         "local_win_ident_1d": local_win_ident_1d,
+        "local_pair_a": local_pair_a,
+        "local_blosum_1d_b": local_blosum_1d_b,
+        "local_win_ident_1d_b": local_win_ident_1d_b,
         "seq_matrix": seq_matrix,
         "fao_80": fao_80,
         "kmers": kmers,

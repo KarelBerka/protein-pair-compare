@@ -566,9 +566,14 @@ def compute_zerop_layer(
     pair_b_1d = np.full(la, -1, dtype=int)
     cos_aligned_1d = np.full(la, np.nan, dtype=float)
     cos_max_1d = np.max(cos_matrix, axis=1).astype(float) if (la > 0 and lb > 0) else np.zeros(la, dtype=float)
+    pair_a_1d = np.full(lb, -1, dtype=int)
+    cos_aligned_1d_b = np.full(lb, np.nan, dtype=float)
+    cos_max_1d_b = np.max(cos_matrix, axis=0).astype(float) if (la > 0 and lb > 0) else np.zeros(lb, dtype=float)
     for i, j in pairs:
         pair_b_1d[i] = j
         cos_aligned_1d[i] = float(cos_matrix[i, j])
+        pair_a_1d[j] = i
+        cos_aligned_1d_b[j] = float(cos_matrix[i, j])
 
     mean_cos_aln = float(np.mean([cos_matrix[i, j] for i, j in pairs])) if pairs else 0.0
     aln_ident_pct = (
@@ -598,6 +603,9 @@ def compute_zerop_layer(
         "cos_matrix": cos_matrix,
         "cos_aligned_1d": cos_aligned_1d,
         "cos_max_1d": cos_max_1d,
+        "pair_a_1d": pair_a_1d,
+        "cos_aligned_1d_b": cos_aligned_1d_b,
+        "cos_max_1d_b": cos_max_1d_b,
         "sva": sva,
         "crc_sfam": crc_sfam,
         "crc_fold": crc_fold,

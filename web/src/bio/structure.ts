@@ -650,6 +650,7 @@ export function computeStructureLayer(
   const distMatrix = new Float32Array(la * lb);
   const structSimMatrix = new Float32Array(la * lb);
   const nearestDist1d = new Float32Array(la);
+  const nearestDist1dB = new Float32Array(lb).fill(Number.POSITIVE_INFINITY);
 
   for (let i = 0; i < la; i++) {
     const ia = i * 3;
@@ -668,15 +669,21 @@ export function computeStructureLayer(
       distMatrix[rowOff + j] = d;
       structSimMatrix[rowOff + j] = 1.0 / (1.0 + (d / 5.0) * (d / 5.0));
       if (d < minD) minD = d;
+      if (d < nearestDist1dB[j]) nearestDist1dB[j] = d;
     }
     nearestDist1d[i] = minD;
   }
 
   const alignedDist1d = new Float32Array(la).fill(Number.NaN);
   const alignedPairB = new Int32Array(la).fill(-1);
+  const alignedDist1dB = new Float32Array(lb).fill(Number.NaN);
+  const alignedPairA = new Int32Array(lb).fill(-1);
   for (const [i, j] of alignedPairs) {
-    alignedDist1d[i] = distMatrix[i * lb + j];
+    const d = distMatrix[i * lb + j];
+    alignedDist1d[i] = d;
     alignedPairB[i] = j;
+    alignedDist1dB[j] = d;
+    alignedPairA[j] = i;
   }
 
   let epitopeStats: EpitopeStats | null = null;
@@ -735,6 +742,9 @@ export function computeStructureLayer(
     alignedDist1d,
     alignedPairB,
     nearestDist1d,
+    alignedDist1dB,
+    alignedPairA,
+    nearestDist1dB,
     la,
     lb,
     epitopeStats,
