@@ -133,12 +133,13 @@ def conformal_fnr_threshold(cal_scores: np.ndarray, cal_labels: np.ndarray, alph
     """Conformal Risk Control threshold controlling False Negative Rate <= alpha (Boger et al., 2025)."""
     xs = np.asarray(cal_scores, dtype=np.float64)
     ys = np.asarray(cal_labels, dtype=bool)
-    pos = xs[ys]
+    pos = np.sort(xs[ys])
     n = int(pos.size)
     if n == 0:
         return float(np.min(xs)) if xs.size else 0.0
     q = max(float(alpha) - (1.0 - float(alpha)) / n, 0.0)
-    return float(np.quantile(pos, q, method="lower"))
+    idx = int(math.floor(q * (n - 1)))
+    return float(pos[idx])
 
 
 def _binom_cdf_exact(k: int, n: int, p: float) -> float:
@@ -168,93 +169,87 @@ def conformal_fdr_threshold(
     cal_labels: np.ndarray,
     alpha: float = 0.10,
     delta: float = 0.10,
-    n_grid: int = 200,
+    n_grid: int | None = None,
 ) -> tuple[float, float]:
     """Learn-Then-Test (LTT) FDR threshold controlling empirical FDR <= alpha at confidence 1 - delta.
 
-    Uses exact finite-sample Binomial tail p-values across a fixed descending sequence of thresholds
-    (Angelopoulos et al., 2021; Boger et al., 2025). Returns (lambda_fdr, empirical_fdr_at_lambda).
+    Uses exact finite-sample Binomial tail p-values across unique sorted scores in strict descending
+    fixed-sequence order (Angelopoulos et al., 2021; Boger et al., 2025): testing stops immediately
+    at the first non-empty threshold failing ``p <= delta`` to preserve finite-sample FWER control.
+    Returns ``(lambda_fdr, empirical_fdr_at_lambda)``. If no threshold passes, returns ``(inf, top_fdr)``.
     """
     xs = np.asarray(cal_scores, dtype=np.float64)
     ys = np.asarray(cal_labels, dtype=bool)
     if xs.size == 0:
-        return 0.0, 1.0
+        return float("inf"), 1.0
 
-    lo, hi = float(np.min(xs)), float(np.max(xs))
-    if hi <= lo:
-        n_disc = int(xs.size)
-        n_false = int(np.sum(~ys))
-        return hi, float(n_false / max(n_disc, 1))
+    if n_grid is not None and n_grid > 0:
+        lo, hi = float(np.min(xs)), float(np.max(xs))
+        lambdas = np.array([hi], dtype=np.float64) if hi <= lo else np.linspace(lo, hi, n_grid)
+    else:
+        lambdas = np.unique(xs)
 
-    lambdas = np.linspace(lo, hi, n_grid)
-    pvals = np.ones(n_grid, dtype=np.float64)
-    fdrs = np.ones(n_grid, dtype=np.float64)
+    # Label-free minimum discovery count required so P(Binom(n, alpha) <= 0) = (1 - alpha)^n <= delta
+    min_disc = max(1, math.ceil(math.log(float(delta)) / math.log(1.0 - float(alpha))))
 
-    for idx, lam in enumerate(lambdas):
+    best_idx: int | None = None
+    best_fdr: float = 0.0
+    top_fdr: float | None = None
+
+    for idx in range(lambdas.size - 1, -1, -1):
+        lam = float(lambdas[idx])
         selected = xs >= lam
         n_disc = int(np.sum(selected))
-        if n_disc == 0:
-            pvals[idx] = 1.0
-            fdrs[idx] = 0.0
-        else:
-            n_false = int(np.sum((~ys) & selected))
-            fdrs[idx] = float(n_false / n_disc)
-            pvals[idx] = _binom_cdf_exact(n_false, n_disc, float(alpha))
-
-    # Fixed-sequence testing from highest threshold downward (all thresholds >= lam must satisfy p <= delta)
-    below = pvals <= float(delta)
-    best_idx: int | None = None
-    for idx in range(n_grid - 1, -1, -1):
-        if below[idx]:
+        if n_disc < min_disc:
+            continue
+        n_false = int(np.sum((~ys) & selected))
+        emp_fdr = float(n_false / n_disc)
+        if top_fdr is None:
+            top_fdr = emp_fdr
+        pval = _binom_cdf_exact(n_false, n_disc, float(alpha))
+        if pval <= float(delta):
             best_idx = idx
-        elif best_idx is not None:
+            best_fdr = emp_fdr
+        else:
+            # Strict fixed-sequence testing: stop immediately at first failing testable threshold
             break
 
     if best_idx is None:
-        return float(hi), float(fdrs[-1])
-    return float(lambdas[best_idx]), float(fdrs[best_idx])
+        return float("inf"), float(top_fdr if top_fdr is not None else 1.0)
+    return float(lambdas[best_idx]), float(best_fdr)
 
 
 def get_builtin_calibration(metric: ConformalMetric = "tm_max") -> tuple[np.ndarray, np.ndarray, str]:
-    """Return a deterministic literature-anchored reference calibration set (scores, labels, source_label).
+    """Return a deterministic illustrative parametric prior (scores, labels, source_label).
 
-    For strict finite-sample distribution-free guarantees on a specific domain (e.g., enzymes or allergens),
-    supply an empirical calibration CSV via ``calibration_path`` or ``cal_scores`` / ``cal_labels``.
+    Uses an exact 400-point grid with a 32-bit Knuth hash so Python and TypeScript implementations
+    yield bit-identical calibration arrays. This prior is **non-empirical**: for strict finite-sample
+    distribution-free guarantees on a specific domain, supply an empirical calibration CSV via
+    ``calibration_path`` or ``cal_scores`` / ``cal_labels``.
     """
-    rng = np.random.default_rng(20250108)  # deterministic seed anchored to Boger et al. Jan 2025
+    n = 400
+    i_vals = np.arange(n, dtype=np.float64)
+    u = np.array([((i * 2654435761) & 0xFFFFFFFF) / 4294967296.0 for i in range(n)], dtype=np.float64)
 
     if metric == "tm_max":
-        # Anchored to Xu & Zhang (2010) SCOP/CATH posterior P(same fold | TM) = sigmoid(22*(TM - 0.50))
-        # Stratified across non-homolog background (TM ~ 0.15-0.46) and same-fold pairs (TM ~ 0.44-0.98)
-        neg_bg = rng.beta(4.5, 16.0, size=180) * 0.60 + 0.08  # centered near ~0.21
-        border = np.linspace(0.32, 0.72, 120)
-        pos_hi = rng.beta(5.0, 2.2, size=100) * 0.45 + 0.54
-        scores = np.clip(np.concatenate([neg_bg, border, pos_hi]), 0.05, 0.995)
+        scores = 0.08 + (0.99 - 0.08) * (i_vals / (n - 1))
         probs = 1.0 / (1.0 + np.exp(-22.0 * (scores - 0.50)))
-        labels = (rng.random(scores.size) < probs).astype(np.int8)
-        src = "builtin_scop_tm_prior (Xu & Zhang 2010; n=400)"
+        labels = (u < probs).astype(np.int8)
+        src = "illustrative_parametric_prior (Xu & Zhang 2010 TM curve; n=400; non-empirical)"
         return scores, labels, src
 
     if metric == "plm_mean_eba":
-        # Anchored to Pantolini et al. (2024) EBA Z-score separation (null ~ 0.0, homologs >= 2.0)
-        neg_bg = rng.normal(0.15, 0.55, size=180)
-        border = np.linspace(0.5, 3.2, 120)
-        pos_hi = rng.normal(3.1, 0.75, size=100)
-        scores = np.concatenate([neg_bg, border, pos_hi])
+        scores = -0.5 + (5.5 - (-0.5)) * (i_vals / (n - 1))
         probs = 1.0 / (1.0 + np.exp(-2.8 * (scores - 1.85)))
-        labels = (rng.random(scores.size) < probs).astype(np.int8)
-        src = "builtin_eba_prior (Pantolini et al. 2024; n=400)"
+        labels = (u < probs).astype(np.int8)
+        src = "illustrative_parametric_prior (Pantolini et al. 2024 EBA curve; n=400; non-empirical)"
         return scores, labels, src
 
     if metric == "seq_identity":
-        # Anchored to Rost (1999) sequence twilight zone (~20-35% identity)
-        neg_bg = rng.normal(14.0, 5.0, size=180)
-        border = np.linspace(18.0, 42.0, 120)
-        pos_hi = rng.uniform(38.0, 98.0, size=100)
-        scores = np.clip(np.concatenate([neg_bg, border, pos_hi]), 0.0, 100.0)
+        scores = 5.0 + (98.0 - 5.0) * (i_vals / (n - 1))
         probs = 1.0 / (1.0 + np.exp(-0.24 * (scores - 28.0)))
-        labels = (rng.random(scores.size) < probs).astype(np.int8)
-        src = "builtin_seq_twilight_prior (Rost 1999; n=400)"
+        labels = (u < probs).astype(np.int8)
+        src = "illustrative_parametric_prior (Rost 1999 twilight curve; n=400; non-empirical)"
         return scores, labels, src
 
     raise ValueError(f"Unsupported conformal metric '{metric}'. Expected one of {VALID_CONFORMAL_METRICS}.")
@@ -291,7 +286,7 @@ def load_calibration_csv(path: str | Path) -> tuple[np.ndarray, np.ndarray, str]
     return (
         np.asarray(scores, dtype=np.float64),
         np.asarray(labels, dtype=np.int8),
-        f"custom_csv ({p.name}; n={len(scores)})",
+        f"empirical_csv ({p.name}; n={len(scores)})",
     )
 
 
@@ -335,11 +330,14 @@ def compute_conformal_layer(
     if cal_scores is not None and cal_labels is not None:
         xs = np.asarray(cal_scores, dtype=np.float64)
         ys = np.asarray(cal_labels, dtype=np.int8)
-        cal_source = f"custom_array (n={xs.size})"
+        cal_source = f"empirical_array (n={xs.size})"
+        is_empirical = True
     elif calibration_path is not None:
         xs, ys, cal_source = load_calibration_csv(calibration_path)
+        is_empirical = True
     else:
         xs, ys, cal_source = get_builtin_calibration(eff_metric)  # type: ignore[arg-type]
+        is_empirical = False
 
     va = venn_abers_predict(xs, ys, test_score)
     neg_scores = xs[ys == 0]
@@ -348,18 +346,21 @@ def compute_conformal_layer(
     lam_fdr, emp_fdr = conformal_fdr_threshold(xs, ys, alpha=alpha, delta=delta)
 
     passes_fnr = bool(test_score >= lam_fnr)
-    passes_fdr = bool(test_score >= lam_fdr)
+    passes_fdr = bool(math.isfinite(lam_fdr) and test_score >= lam_fdr)
     if passes_fdr:
         decision = f"HIGH-CONFIDENCE HIT (passes FDR <= {alpha:.0%} & FNR <= {alpha:.0%})"
     elif passes_fnr:
         decision = f"CANDIDATE HIT (passes FNR <= {alpha:.0%} recall screen; below strict FDR <= {alpha:.0%})"
     else:
         decision = f"BELOW CONFORMAL THRESHOLD (alpha={alpha:.2f})"
+    if not is_empirical:
+        decision += " [illustrative prior — supply --conformal-cal for empirical guarantees]"
 
     return {
         "metric": eff_metric,
         "score": float(test_score),
         "calibration_source": cal_source,
+        "is_empirical": is_empirical,
         "n_cal": int(xs.size),
         "n_cal_pos": int(np.sum(ys == 1)),
         "n_cal_neg": int(np.sum(ys == 0)),

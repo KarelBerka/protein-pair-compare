@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import numpy as np
@@ -71,9 +72,21 @@ def test_fnr_and_fdr_thresholds_and_custom_csv(tmp_path: Path):
         alpha=0.10,
         calibration_path=csv_path,
     )
+    assert res["is_empirical"] is True
     assert res["passes_fdr"] is True
     assert res["passes_fnr"] is True
     assert res["p_calibrated"] > 0.90
+
+
+def test_ltt_fdr_stops_at_first_failed_top_threshold():
+    # Top score is a false positive (label=0), so at the first testable threshold (n_disc=22 for
+    # alpha=0.10, delta=0.10), p-value = P(Binom(22, 0.10) <= 1) > 0.10.
+    # Strict LTT fixed-sequence testing MUST stop immediately and return inf.
+    scores = np.array([float(i) for i in range(60)] + [100.0])
+    labels = np.array([1] * 60 + [0], dtype=np.int8)
+    lam_fdr, top_fdr = conformal_fdr_threshold(scores, labels, alpha=0.10, delta=0.10)
+    assert math.isinf(lam_fdr) and lam_fdr > 0
+    assert math.isclose(top_fdr, 1.0 / 22.0, rel_tol=1e-6)
 
 
 def test_conformal_fallback_when_plm_missing_and_validation():
@@ -86,7 +99,18 @@ def test_conformal_fallback_when_plm_missing_and_validation():
     )
     # Gracefully falls back to tm_max when plm_res is None
     assert res["metric"] == "tm_max"
+    assert res["is_empirical"] is False
+    assert "illustrative prior" in res["decision"]
     assert res["p_calibrated"] > 0.90
+
+    # Custom array marks calibration as empirical
+    res_emp = compute_conformal_layer(
+        {"global_identity_minlen_pct": 80.0},
+        {"tm_max": 0.85},
+        cal_scores=[0.1, 0.2, 0.3, 0.7, 0.8, 0.9],
+        cal_labels=[0, 0, 0, 1, 1, 1],
+    )
+    assert res_emp["is_empirical"] is True
 
     with pytest.raises(ValueError):
         compute_conformal_layer({"global_identity_minlen_pct": 50.0}, {"tm_max": 0.6}, alpha=1.5)

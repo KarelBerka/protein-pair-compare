@@ -7,6 +7,7 @@ import pytest
 
 from protein_pair_compare.enzyme import (
     CREEP_HF_REPO,
+    CREEP_HF_REVISION,
     compare_ec_hierarchy,
     compute_creep_similarity,
     compute_enzyme_layer,
@@ -129,6 +130,7 @@ def test_enzyme_layer_active_sites_and_mocked_creep(helix_pair_pdbs, mock_esm_en
     assert -1.0 <= enz["creep"]["cosine_similarity"] <= 1.0
     assert any("protein_model.pth" in fn for _, fn in mock_esm_env["hf_downloads"])
     assert any("protein2latent_model.pth" in fn for _, fn in mock_esm_env["hf_downloads"])
+    assert all(kw.get("revision") == CREEP_HF_REVISION for _, _, kw in mock_esm_env["hf_download_kwargs"])
 
     # Verify long sequence (>512 AA) windowing & embedding caching in CREEP
     long_seq = ("ACDEFGHIKLMNPQRSTVWY" * 30)[:600]

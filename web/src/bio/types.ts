@@ -230,10 +230,17 @@ export interface ZeropLayerResult {
 
 export type ConformalMetric = "tm_max" | "plm_mean_eba" | "seq_identity";
 
+export interface ConformalCalibrationData {
+  scores: number[];
+  labels: number[];
+  source: string;
+}
+
 export interface ConformalLayerResult {
   metric: ConformalMetric;
   score: number;
   calibrationSource: string;
+  isEmpirical: boolean;
   nCal: number;
   p0: number;
   p1: number;

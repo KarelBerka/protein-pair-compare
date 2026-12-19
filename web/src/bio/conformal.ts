@@ -10,6 +10,7 @@
  */
 
 import type {
+  ConformalCalibrationData,
   ConformalLayerResult,
   ConformalMetric,
   PlmLayerResult,
@@ -113,10 +114,12 @@ export function conformalFnrThreshold(calScores: number[], calLabels: number[], 
   for (let i = 0; i < calScores.length; i++) {
     if (calLabels[i] === 1) pos.push(calScores[i]);
   }
-  if (pos.length === 0) return Infinity;
+  const n = pos.length;
+  if (n === 0) return calScores.length > 0 ? Math.min(...calScores) : 0;
   pos.sort((a, b) => a - b);
-  const k = Math.max(0, Math.min(pos.length - 1, Math.floor((pos.length + 1) * alpha) - 1));
-  return pos[k];
+  const q = Math.max(alpha - (1 - alpha) / n, 0);
+  const idx = Math.floor(q * (n - 1));
+  return pos[idx];
 }
 
 // Lanczos log-gamma for exact binomial tail in Learn-Then-Test (FDR)
@@ -155,7 +158,10 @@ export function conformalFdrThreshold(
   alpha = 0.1,
   delta = 0.1,
 ): number {
+  if (calScores.length === 0) return Infinity;
   const uniq = Array.from(new Set(calScores)).sort((a, b) => a - b);
+  // Label-free minimum discovery count required so P(Binom(n, alpha) <= 0) = (1 - alpha)^n <= delta
+  const minDisc = Math.max(1, Math.ceil(Math.log(delta) / Math.log(1 - alpha)));
   let best = Infinity;
   for (let idx = uniq.length - 1; idx >= 0; idx--) {
     const lam = uniq[idx];
@@ -167,49 +173,103 @@ export function conformalFdrThreshold(
         if (calLabels[i] === 0) nFp++;
       }
     }
-    if (nSel === 0) continue;
-    if (binomCdf(nFp, nSel, alpha) <= delta) best = lam;
-    else if (best !== Infinity) break;
+    if (nSel < minDisc) continue;
+    if (binomCdf(nFp, nSel, alpha) <= delta) {
+      best = lam;
+    } else {
+      // Strict fixed-sequence testing (LTT): stop immediately at first failing testable threshold
+      break;
+    }
   }
   return best;
 }
 
-function getBuiltinCalibration(metric: ConformalMetric): {
-  scores: number[];
-  labels: number[];
-  source: string;
-} {
+export function getBuiltinCalibration(metric: ConformalMetric): ConformalCalibrationData {
+  // Exact 400-point grid with 32-bit Knuth hash matching Python's get_builtin_calibration() bit-for-bit.
+  // NOTE: Non-empirical illustrative parametric prior. Supply a custom calibration CSV for empirical guarantees.
+  const n = 400;
   const scores: number[] = [];
   const labels: number[] = [];
   if (metric === "tm_max") {
-    // Xu & Zhang (2010) CATH/SCOP fold-probability curve sampled on 200 deterministic calibration points
-    for (let i = 0; i < 200; i++) {
-      const s = 0.12 + (0.98 - 0.12) * (i / 199);
-      const pSame = 1 / (1 + Math.exp(-(s - 0.5) / 0.045));
-      const u = ((i * 2654435761) >>> 0) / 4294967296;
+    for (let i = 0; i < n; i++) {
+      const s = 0.08 + (0.99 - 0.08) * (i / (n - 1));
+      const pSame = 1 / (1 + Math.exp(-22.0 * (s - 0.5)));
+      const u = Math.imul(i, 2654435761) >>> 0;
       scores.push(s);
-      labels.push(u < pSame ? 1 : 0);
+      labels.push(u / 4294967296 < pSame ? 1 : 0);
     }
-    return { scores, labels, source: "builtin_xu_zhang_2010_tm_prior (n=200)" };
+    return {
+      scores,
+      labels,
+      source: "illustrative_parametric_prior (Xu & Zhang 2010 TM curve; n=400; non-empirical)",
+    };
   }
   if (metric === "plm_mean_eba") {
-    for (let i = 0; i < 200; i++) {
-      const s = -0.5 + (6.0 - -0.5) * (i / 199);
-      const pSame = 1 / (1 + Math.exp(-(s - 2.0) / 0.45));
-      const u = ((i * 2654435761) >>> 0) / 4294967296;
+    for (let i = 0; i < n; i++) {
+      const s = -0.5 + (5.5 - -0.5) * (i / (n - 1));
+      const pSame = 1 / (1 + Math.exp(-2.8 * (s - 1.85)));
+      const u = Math.imul(i, 2654435761) >>> 0;
       scores.push(s);
-      labels.push(u < pSame ? 1 : 0);
+      labels.push(u / 4294967296 < pSame ? 1 : 0);
     }
-    return { scores, labels, source: "builtin_eba_zscore_prior (n=200)" };
+    return {
+      scores,
+      labels,
+      source: "illustrative_parametric_prior (Pantolini et al. 2024 EBA curve; n=400; non-empirical)",
+    };
   }
-  for (let i = 0; i < 200; i++) {
-    const s = 5 + (95 - 5) * (i / 199);
-    const pSame = 1 / (1 + Math.exp(-(s - 30) / 4.5));
-    const u = ((i * 2654435761) >>> 0) / 4294967296;
+  for (let i = 0; i < n; i++) {
+    const s = 5.0 + (98.0 - 5.0) * (i / (n - 1));
+    const pSame = 1 / (1 + Math.exp(-0.24 * (s - 28.0)));
+    const u = Math.imul(i, 2654435761) >>> 0;
     scores.push(s);
-    labels.push(u < pSame ? 1 : 0);
+    labels.push(u / 4294967296 < pSame ? 1 : 0);
   }
-  return { scores, labels, source: "builtin_twilight_seq_prior (n=200)" };
+  return {
+    scores,
+    labels,
+    source: "illustrative_parametric_prior (Rost 1999 twilight curve; n=400; non-empirical)",
+  };
+}
+
+export function parseCalibrationCsv(text: string, filename = "calibration.csv"): ConformalCalibrationData {
+  const cleaned = text.replace(/^\uFEFF/, "");
+  const lines = cleaned.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length < 2) {
+    throw new Error(`Calibration CSV '${filename}' must contain a header and at least 5 data rows.`);
+  }
+  const header = lines[0].split(",").map((h) => h.trim().replace(/^"|"$/g, ""));
+  const scoreIdx = header.indexOf("score");
+  const labelIdx = header.indexOf("label");
+  if (scoreIdx < 0 || labelIdx < 0) {
+    throw new Error(
+      `Calibration CSV '${filename}' must have header columns 'score' and 'label' (found: ${header.join(", ")}).`,
+    );
+  }
+  const scores: number[] = [];
+  const labels: number[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+    const rawS = cols[scoreIdx] ?? "";
+    const rawL = (cols[labelIdx] ?? "").toLowerCase();
+    if (!rawS || !rawL) continue;
+    const s = Number(rawS);
+    if (!Number.isFinite(s)) continue;
+    let lbl: number;
+    if (rawL === "1" || rawL === "true" || rawL === "yes" || rawL === "t" || rawL === "y") lbl = 1;
+    else if (rawL === "0" || rawL === "false" || rawL === "no" || rawL === "f" || rawL === "n") lbl = 0;
+    else lbl = Number(rawL) > 0.5 ? 1 : 0;
+    scores.push(s);
+    labels.push(lbl);
+  }
+  if (scores.length < 5) {
+    throw new Error(`Calibration CSV '${filename}' contains too few valid rows (${scores.length}; need >= 5).`);
+  }
+  return {
+    scores,
+    labels,
+    source: `empirical_csv (${filename}; n=${scores.length})`,
+  };
 }
 
 export function computeConformalLayer(
@@ -218,6 +278,7 @@ export function computeConformalLayer(
   plmRes: PlmLayerResult | null = null,
   metric: ConformalMetric = "tm_max",
   alpha = 0.1,
+  customCal: ConformalCalibrationData | null = null,
 ): ConformalLayerResult {
   let effMetric: ConformalMetric = metric;
   let score = structRes.tmMax;
@@ -230,7 +291,8 @@ export function computeConformalLayer(
     score = structRes.tmMax;
   }
 
-  const cal = getBuiltinCalibration(effMetric);
+  const isEmpirical = customCal !== null;
+  const cal = customCal ?? getBuiltinCalibration(effMetric);
   const va = vennAbersPredict(cal.scores, cal.labels, score);
   const negScores = cal.scores.filter((_, i) => cal.labels[i] === 0);
   const pValue = conformalPValue(negScores, score);
@@ -241,6 +303,7 @@ export function computeConformalLayer(
     metric: effMetric,
     score,
     calibrationSource: cal.source,
+    isEmpirical,
     nCal: cal.scores.length,
     p0: va.p0,
     p1: va.p1,
@@ -251,6 +314,6 @@ export function computeConformalLayer(
     lambdaFnr,
     lambdaFdr,
     passesFnr: score >= lambdaFnr,
-    passesFdr: score >= lambdaFdr,
+    passesFdr: Number.isFinite(lambdaFdr) && score >= lambdaFdr,
   };
 }

@@ -29,6 +29,23 @@ def _add_shared_args(parser: argparse.ArgumentParser) -> None:
         help=f"pLM backbone alias ({aliases_txt}) or HuggingFace repo ID (default: {DEFAULT_PLM_MODEL}).",
     )
     parser.add_argument(
+        "--trust-remote-code",
+        action="store_true",
+        default=None,
+        help="Explicitly allow executing unpinned remote code for custom HuggingFace ESM-C repositories.",
+    )
+    parser.add_argument(
+        "--no-trust-remote-code",
+        dest="trust_remote_code",
+        action="store_false",
+        help="Disallow remote code execution even for pinned ESM-C aliases.",
+    )
+    parser.add_argument(
+        "--plm-revision",
+        default=None,
+        help="Optional immutable HuggingFace commit SHA or revision tag for pLM loading.",
+    )
+    parser.add_argument(
         "--zs-mode",
         choices=("wt-marginal", "masked-marginal", "off"),
         default="wt-marginal",
@@ -200,6 +217,8 @@ def main(argv: list[str] | None = None) -> int:
             conformal_metric=args.conformal_metric,
             conformal_alpha=args.conformal_alpha,
             conformal_calibration_path=args.conformal_cal,
+            trust_remote_code=args.trust_remote_code,
+            plm_revision=args.plm_revision,
             cache_dir=args.cache_dir,
         )
         written = result.save_outputs(
@@ -252,6 +271,8 @@ def main(argv: list[str] | None = None) -> int:
             conformal_metric=args.conformal_metric,
             conformal_alpha=args.conformal_alpha,
             conformal_calibration_path=args.conformal_cal,
+            trust_remote_code=args.trust_remote_code,
+            plm_revision=args.plm_revision,
             cache_dir=args.cache_dir,
             save_reports_dir=(out_dir / "reports") if args.save_reports else None,
         )

@@ -323,9 +323,32 @@ export const I18N = {
         `SCOPe40 SVA: Fold ${(foldP * 100).toFixed(1)} %, Sfam ${(sfamP * 100).toFixed(1)} %, Fam ${(famP * 100).toFixed(1)} % • CRC α=0.10: ${passCrc ? "PROŠEL" : "pod prahem"}`,
       lCpr: "Konformní kalibrace (CPR)",
       m13Cpr: "Venn–Abers P(stejný záhyb) [p0–p1] / p-hodnota",
-      i13Cpr: (passFdr: boolean, passFnr: boolean, lamFdr: number) =>
-        `${passFdr ? "VYSOKÁ JISTOTA (FDR ≤ 10 %)" : passFnr ? "KANDIDÁTNÍ ZÁSAH (FNR ≤ 10 %)" : "Pod prahem"} • λ_FDR=${Number.isFinite(lamFdr) ? lamFdr.toFixed(3) : "—"}`,
+      i13Cpr: (passFdr: boolean, passFnr: boolean, lamFdr: number, isEmpirical = false) =>
+        `${passFdr ? "VYSOKÁ JISTOTA (FDR ≤ 10 %)" : passFnr ? "KANDIDÁTNÍ ZÁSAH (FNR ≤ 10 %)" : "Pod prahem"} • λ_FDR=${Number.isFinite(lamFdr) ? lamFdr.toFixed(3) : "—"} • ${isEmpirical ? "empirické CSV" : "ilustrativní prior (neempirický)"}`,
     },
+
+    limitsHeading: "Rozsah a známá omezení (Web vs. Python)",
+    limitsHtml: `
+      <div class="limits-grid">
+        <ul>
+          <li><strong>Pure-TS TM-align aproximace:</strong> Webová 3D superpozice používá vlastní TypeScript implementaci fragment-seeded Kabsch/DP zarovnání, nikoli nativní C++ <code>tmtools</code>. Viz <code>benchmarks/</code> pro měřenou shodu.</li>
+          <li><strong>0p Cα tabulka:</strong> Prohlížeč používá 73-uzlovou tabulku SCOPe40 SVA pro <code>aa_weight=1.4</code>. Pro čistě geometrický režim (<code>aa_weight=0.0</code>) použijte Python CLI / Google Colab.</li>
+          <li><strong>ESM-2 ONNX (<code>&gt;1022 AA</code> &amp; <code>logits_profile</code>):</strong> Sekvence delší než 1022 AA se ve webové verzi oříznou na prvních 1022 AA (Python používá překrývající se okna). Kompaktní model <code>Xenova/esm2_t6_8M_UR50D</code> vrací 33-dim MLM <code>logits</code> místo skrytých reprezentací (<code>last_hidden_state</code>).</li>
+          <li><strong>Konformní kalibrace (CPR):</strong> Výchozí vestavěný prior je <em>ilustrativní parametrická křivka</em> (<code>n=400</code>), nikoli empirický benchmark. Distribučně nezávislé garance vyžadují nahrání vlastního empirického CSV (<code>score,label</code>).</li>
+          <li><strong>Strukturní a API omezení:</strong> Predikce pro neuspořádané oblasti (IDRs / nízké pLDDT &lt; 50), multidoménové komplexy a NMR multi-modelové soubory mají omezenou platnost. Načítání závisí na dostupnosti externích API (UniProt, AlphaFold DB, RCSB PDB, Hugging Face).</li>
+          <li><strong>Plná funkcionalita:</strong> Pro <code>ESM-C</code>, <code>ProstT5</code>, <code>ESM-IF1</code>, <code>CREEP</code>, dávkový screening a vlastní <code>0p</code> režimy použijte Python balík nebo <a href="https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb" target="_blank" rel="noopener noreferrer">Google Colab notebook</a>.</li>
+        </ul>
+      </div>
+    `,
+    conformalCalLabel: "Volitelné empirické kalibrační CSV pro CPR (score,label)",
+    conformalCalNone: "Výchozí ilustrativní prior (neempirický, n=400)",
+    conformalCalLoaded: (name: string, n: number) => `Empirické CSV: ${name} (n=${n})`,
+    limWarnTruncate: (lenA: number, lenB: number) =>
+      `Omezení ESM-2 (web): Sekvence překračuje 1022 AA (A: ${lenA} AA, B: ${lenB} AA). Webový model vyhodnotil pouze prvních 1022 AA; pro plnou sekvenci s oknováním použijte Python CLI / Colab.`,
+    limWarnLogits: (dim: number) =>
+      `Poznámka k pLM (web): Vybraný ONNX model poskytuje ${dim}-dim MLM logits profil (nikoli skryté vrstvy last_hidden_state), proto se hodnoty EBA mohou lišit od plné Python verze.`,
+    limWarnPrior:
+      "Poznámka ke CPR: Konformní pravděpodobnosti používají ilustrativní parametrický prior (neempirický). Pro distribučně nezávislé garance nahrajte vlastní CSV (score,label).",
 
     interp: {
       crypticBadge: "KRYPTICKÁ 3D PODOBNOST",
@@ -444,7 +467,7 @@ export const I18N = {
       },
       conformalCpr: {
         title: "Konformní kalibrace (CPR / Venn–Abers, Doudna lab 2025)",
-        body: "Distribučně nezávislý Venn–Abers interval spolehlivosti [p0, p1] pro pravděpodobnost shodného záhybu, konformní p-hodnota vůči negativní kalibrační množině a Learn-Then-Test prahy pro kontrolu FDR / FNR ≤ 10 %.",
+        body: "Venn–Abers interval spolehlivosti [p0, p1], konformní p-hodnota vůči negativům a striktní Learn-Then-Test (LTT) práh pro FDR / FNR ≤ 10 %. Bez nahraného empirického CSV jde pouze o ilustrativní parametrický prior (neempirický).",
       },
       motifEbaZ: {
         title: "Průměrné EBA Z-skóre motivu",
@@ -744,9 +767,32 @@ export const I18N = {
         `SCOPe40 SVA: Fold ${(foldP * 100).toFixed(1)}%, Sfam ${(sfamP * 100).toFixed(1)}%, Fam ${(famP * 100).toFixed(1)}% • CRC α=0.10: ${passCrc ? "PASS" : "below threshold"}`,
       lCpr: "Conformal Calibration (CPR)",
       m13Cpr: "Venn–Abers P(same fold) [p0–p1] / p-value",
-      i13Cpr: (passFdr: boolean, passFnr: boolean, lamFdr: number) =>
-        `${passFdr ? "HIGH-CONFIDENCE HIT (FDR ≤ 10%)" : passFnr ? "CANDIDATE HIT (FNR ≤ 10%)" : "Below threshold"} • λ_FDR=${Number.isFinite(lamFdr) ? lamFdr.toFixed(3) : "—"}`,
+      i13Cpr: (passFdr: boolean, passFnr: boolean, lamFdr: number, isEmpirical = false) =>
+        `${passFdr ? "HIGH-CONFIDENCE HIT (FDR ≤ 10%)" : passFnr ? "CANDIDATE HIT (FNR ≤ 10%)" : "Below threshold"} • λ_FDR=${Number.isFinite(lamFdr) ? lamFdr.toFixed(3) : "—"} • ${isEmpirical ? "empirical CSV" : "illustrative prior (non-empirical)"}`,
     },
+
+    limitsHeading: "Scope & Known Limitations (Web vs. Python)",
+    limitsHtml: `
+      <div class="limits-grid">
+        <ul>
+          <li><strong>Pure-TS TM-align approximation:</strong> Browser 3D superposition uses a TypeScript fragment-seeded Kabsch/DP heuristic rather than C++ <code>tmtools</code>. See <code>benchmarks/</code> for measured parity metrics.</li>
+          <li><strong>0p Cα table:</strong> The web app uses a compact 73-knot SCOPe40 SVA lookup for <code>aa_weight=1.4</code>. For pure geometry mode (<code>aa_weight=0.0</code>), use the Python CLI / Google Colab.</li>
+          <li><strong>ESM-2 ONNX (<code>&gt;1022 AA</code> &amp; <code>logits_profile</code>):</strong> Sequences longer than 1022 AA are truncated in the browser (Python uses overlapping windows). Compact model <code>Xenova/esm2_t6_8M_UR50D</code> outputs 33-dim MLM <code>logits</code> instead of <code>last_hidden_state</code>.</li>
+          <li><strong>Conformal Calibration (CPR):</strong> The built-in default prior is an <em>illustrative parametric curve</em> (<code>n=400</code>), not an empirical benchmark. Distribution-free finite-sample guarantees require uploading an empirical calibration CSV (<code>score,label</code>).</li>
+          <li><strong>Structural &amp; API boundaries:</strong> Accuracy degrades on intrinsically disordered regions (low pLDDT &lt; 50), multidomain rearrangements, and multi-model NMR ensembles. Fetching depends on live external APIs (UniProt, AlphaFold DB, RCSB PDB, Hugging Face).</li>
+          <li><strong>Full feature set:</strong> For <code>ESM-C</code>, <code>ProstT5</code>, <code>ESM-IF1</code>, <code>CREEP</code>, batch screening, and full zero-shot ΔLLR, use the Python package or <a href="https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb" target="_blank" rel="noopener noreferrer">Google Colab notebook</a>.</li>
+        </ul>
+      </div>
+    `,
+    conformalCalLabel: "Optional empirical CPR calibration CSV (score,label)",
+    conformalCalNone: "Default illustrative prior (non-empirical, n=400)",
+    conformalCalLoaded: (name: string, n: number) => `Empirical CSV: ${name} (n=${n})`,
+    limWarnTruncate: (lenA: number, lenB: number) =>
+      `ESM-2 web limitation: Input exceeds 1022 AA (A: ${lenA} AA, B: ${lenB} AA). Only the first 1022 AA were embedded in-browser; use Python CLI / Colab for windowed full-length embeddings.`,
+    limWarnLogits: (dim: number) =>
+      `pLM web note: Selected ONNX model exposes a ${dim}-dim MLM logits profile (not last_hidden_state), so EBA Z-scores may differ from the Python package.`,
+    limWarnPrior:
+      "CPR note: Conformal probabilities currently use the illustrative parametric prior (non-empirical). Upload a domain-specific calibration CSV (score,label) for distribution-free guarantees.",
 
     interp: {
       crypticBadge: "CRYPTIC 3D SIMILARITY",
@@ -865,7 +911,7 @@ export const I18N = {
       },
       conformalCpr: {
         title: "Conformal Calibration (CPR / Venn–Abers, Doudna lab 2025)",
-        body: "Distribution-free Venn–Abers probability interval [p0, p1] for same-fold homology, finite-sample split conformal p-value against negatives, and Learn-Then-Test thresholds controlling FDR / FNR ≤ 10%.",
+        body: "Venn–Abers probability interval [p0, p1], split conformal p-value against negatives, and strict Learn-Then-Test (LTT) threshold for FDR / FNR ≤ 10%. Without an uploaded empirical CSV, uses an illustrative parametric prior (non-empirical).",
       },
       motifEbaZ: {
         title: "Motif Mean EBA Z-score",

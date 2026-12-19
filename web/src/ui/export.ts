@@ -155,7 +155,12 @@ export function buildSummaryRows(
       layer: st.lCpr,
       metric: st.m13Cpr,
       value: `${conformalRes.pCalibrated.toFixed(3)} [${conformalRes.p0.toFixed(3)}–${conformalRes.p1.toFixed(3)}] / p=${conformalRes.pValue.toFixed(4)}`,
-      interpretation: st.i13Cpr(conformalRes.passesFdr, conformalRes.passesFnr, conformalRes.lambdaFdr),
+      interpretation: st.i13Cpr(
+        conformalRes.passesFdr,
+        conformalRes.passesFnr,
+        conformalRes.lambdaFdr,
+        conformalRes.isEmpirical,
+      ),
       tipKey: "conformalCpr",
       tier: tierConformal(conformalRes.pCalibrated, conformalRes.passesFdr, conformalRes.passesFnr),
     });

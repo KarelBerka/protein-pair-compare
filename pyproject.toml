@@ -4,13 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "protein-pair-compare"
-version = "0.5.0"
+version = "0.5.1"
 description = "Pairwise protein comparison across sequence, 3D structure (TM-align + DSSP + RSA), zero-parameter 0p C-alpha alignment + SCOPe40 SVA/CRC, Conformal Protein Retrieval (CPR), multi-backbone pLM + zero-shot ΔLLR, opt-in ESM-IF1 3D inverse folding, and enzyme / CREEP comparison, with synchronized PDBe-KB and PDBe Mol* visualization."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
 authors = [
     { name = "Karel Berka", email = "karel.berka@upol.cz" },
+    { name = "Natálie Housková" },
 ]
 keywords = [
     "bioinformatics",

@@ -21,6 +21,12 @@ PLM_MODEL_ALIASES: dict[str, str] = {
     "prostt5": "Rostlab/ProstT5",
 }
 
+# Pinned immutable HuggingFace commit SHAs for models requiring remote code execution
+PLM_MODEL_REVISIONS: dict[str, str] = {
+    "Synthyra/ESMplusplus_small": "37b1a0f775ca4758c54cdc0f6657a783a2ef5620",
+    "Synthyra/ESMplusplus_large": "04bf383fbc2066a916e983f55257bf995dd16ee1",
+}
+
 ZeroShotMode = Literal["wt-marginal", "masked-marginal", "off"]
 
 # Cache: model_id -> (tokenizer, model, device, family, supports_mlm)
@@ -81,9 +87,20 @@ def _get_canonical_aa_token_ids(tokenizer: Any) -> list[int] | None:
     return ids
 
 
-def get_plm_model(model_name: str = DEFAULT_PLM_MODEL) -> tuple[Any, Any, str, str, bool]:
-    """Load and cache the selected pLM backbone (ESM-2, ESM-C, or ProstT5) on GPU/CPU."""
+def get_plm_model(
+    model_name: str = DEFAULT_PLM_MODEL,
+    *,
+    trust_remote_code: bool | None = None,
+    revision: str | None = None,
+) -> tuple[Any, Any, str, str, bool]:
+    """Load and cache the selected pLM backbone (ESM-2, ESM-C, or ProstT5) on GPU/CPU.
+
+    For ESM-C models requiring ``trust_remote_code=True``, built-in aliases are pinned to
+    immutable HuggingFace commit SHAs (``PLM_MODEL_REVISIONS``). Unpinned custom ESM-C
+    repositories are rejected unless ``trust_remote_code=True`` is passed explicitly.
+    """
     model_id = resolve_plm_model(model_name)
+    eff_rev = revision or PLM_MODEL_REVISIONS.get(model_id)
     if model_id not in _PLM_CACHE:
         try:
             import torch
@@ -96,11 +113,12 @@ def get_plm_model(model_name: str = DEFAULT_PLM_MODEL) -> tuple[Any, Any, str, s
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
         family = detect_plm_family(model_id)
+        rev_kwargs: dict[str, Any] = {"revision": eff_rev} if eff_rev is not None else {}
 
         if family == "prostt5":
             try:
-                tokenizer = transformers.T5Tokenizer.from_pretrained(model_id, do_lower_case=False)
-                model = transformers.T5EncoderModel.from_pretrained(model_id).to(device)
+                tokenizer = transformers.T5Tokenizer.from_pretrained(model_id, do_lower_case=False, **rev_kwargs)
+                model = transformers.T5EncoderModel.from_pretrained(model_id, **rev_kwargs).to(device)
             except ImportError as exc:
                 raise ImportError(
                     "ProstT5 requires 'sentencepiece'. Install with: pip install sentencepiece"
@@ -110,25 +128,37 @@ def get_plm_model(model_name: str = DEFAULT_PLM_MODEL) -> tuple[Any, Any, str, s
             model.eval()
             supports_mlm = False
         elif family == "esmc":
+            if trust_remote_code is False:
+                raise ValueError(
+                    f"ESM-C model '{model_id}' requires remote code execution; cannot load with trust_remote_code=False."
+                )
+            if eff_rev is None and trust_remote_code is not True:
+                raise ValueError(
+                    f"Refusing to execute unpinned remote code for ESM-C model '{model_id}'. "
+                    "Pass a pinned HuggingFace commit via revision=... or explicitly set trust_remote_code=True "
+                    "(CLI: --trust-remote-code)."
+                )
             model = transformers.AutoModelForMaskedLM.from_pretrained(
-                model_id, trust_remote_code=True
+                model_id, trust_remote_code=True, **rev_kwargs
             ).to(device)
             tokenizer = getattr(model, "tokenizer", None)
             if tokenizer is None:
-                tokenizer = transformers.AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
+                tokenizer = transformers.AutoTokenizer.from_pretrained(
+                    model_id, trust_remote_code=True, **rev_kwargs
+                )
             model.eval()
             supports_mlm = True
         else:
-            tokenizer = transformers.AutoTokenizer.from_pretrained(model_id)
+            tokenizer = transformers.AutoTokenizer.from_pretrained(model_id, **rev_kwargs)
             if hasattr(transformers, "AutoModelForMaskedLM"):
                 try:
-                    model = transformers.AutoModelForMaskedLM.from_pretrained(model_id).to(device)
+                    model = transformers.AutoModelForMaskedLM.from_pretrained(model_id, **rev_kwargs).to(device)
                     supports_mlm = True
                 except Exception:
-                    model = transformers.AutoModel.from_pretrained(model_id).to(device)
+                    model = transformers.AutoModel.from_pretrained(model_id, **rev_kwargs).to(device)
                     supports_mlm = False
             else:
-                model = transformers.AutoModel.from_pretrained(model_id).to(device)
+                model = transformers.AutoModel.from_pretrained(model_id, **rev_kwargs).to(device)
                 supports_mlm = False
             model.eval()
 
@@ -201,6 +231,9 @@ def extract_per_residue_embeddings_with_logits(
     model_name: str = DEFAULT_PLM_MODEL,
     max_aa: int | None = None,
     stride: int = 512,
+    *,
+    trust_remote_code: bool | None = None,
+    revision: str | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
     """Return (L2-norm per-residue emb (L,D), L2-norm mean-pooled (D,), WT-marginal log_probs_20 (L,20) | None)."""
     model_id = resolve_plm_model(model_name)
@@ -208,7 +241,9 @@ def extract_per_residue_embeddings_with_logits(
     if cache_key in _EMB_CACHE:
         return _EMB_CACHE[cache_key]
 
-    tokenizer, model, device, family, supports_mlm = get_plm_model(model_id)
+    tokenizer, model, device, family, supports_mlm = get_plm_model(
+        model_id, trust_remote_code=trust_remote_code, revision=revision
+    )
     win_limit = max_aa if max_aa is not None else (2046 if family == "esmc" else 1022)
     seq_len = len(seq)
 
@@ -265,10 +300,18 @@ def extract_per_residue_embeddings(
     model_name: str = DEFAULT_PLM_MODEL,
     max_aa: int | None = None,
     stride: int = 512,
+    *,
+    trust_remote_code: bool | None = None,
+    revision: str | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return (L2-normalized per-residue embeddings (L, D), L2-normalized mean-pooled vector (D,))."""
     emb_norm, pool_norm, _ = extract_per_residue_embeddings_with_logits(
-        seq, model_name=model_name, max_aa=max_aa, stride=stride
+        seq,
+        model_name=model_name,
+        max_aa=max_aa,
+        stride=stride,
+        trust_remote_code=trust_remote_code,
+        revision=revision,
     )
     return emb_norm, pool_norm
 
@@ -278,11 +321,16 @@ def _compute_masked_marginal_log_probs(
     positions: list[int],
     model_id: str,
     batch_size: int = 16,
+    *,
+    trust_remote_code: bool | None = None,
+    revision: str | None = None,
 ) -> dict[int, np.ndarray]:
     """Compute exact masked-marginal 20-AA log-probabilities at selected 0-based positions."""
     import torch
 
-    tokenizer, model, device, family, supports_mlm = get_plm_model(model_id)
+    tokenizer, model, device, family, supports_mlm = get_plm_model(
+        model_id, trust_remote_code=trust_remote_code, revision=revision
+    )
     if not supports_mlm:
         return {}
     aa_ids = _get_canonical_aa_token_ids(tokenizer)
@@ -627,13 +675,20 @@ def compute_plm_layer(
     regions_label: str = "Highlighted Regions",
     seq_res: dict[str, Any] | None = None,
     zs_mode: ZeroShotMode = "wt-marginal",
+    *,
+    trust_remote_code: bool | None = None,
+    revision: str | None = None,
 ) -> dict[str, Any]:
     """Compute pLM embeddings (ESM-2 / ESM-C / ProstT5), EBA Z-score, local alignment, motifs, and ΔLLR."""
     model_id = resolve_plm_model(model_name)
     family = detect_plm_family(model_id)
 
-    emb_a, pool_a, log_probs_a = extract_per_residue_embeddings_with_logits(prot_a["seq"], model_id)
-    emb_b, pool_b, _ = extract_per_residue_embeddings_with_logits(prot_b["seq"], model_id)
+    emb_a, pool_a, log_probs_a = extract_per_residue_embeddings_with_logits(
+        prot_a["seq"], model_id, trust_remote_code=trust_remote_code, revision=revision
+    )
+    emb_b, pool_b, _ = extract_per_residue_embeddings_with_logits(
+        prot_b["seq"], model_id, trust_remote_code=trust_remote_code, revision=revision
+    )
 
     la, lb = emb_a.shape[0], emb_b.shape[0]
     global_cosine = float(np.dot(pool_a, pool_b))

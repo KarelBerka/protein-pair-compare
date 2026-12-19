@@ -3,6 +3,7 @@
 [![CI](https://github.com/KarelBerka/protein-pair-compare/actions/workflows/ci.yml/badge.svg)](https://github.com/KarelBerka/protein-pair-compare/actions/workflows/ci.yml)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/KarelBerka/protein-pair-compare/blob/main/Protein_Pair_Comparison_Sequence_Structure_pLM.ipynb)
 [![Live Web App](https://img.shields.io/badge/Live_Web_App-GitHub_Pages-2563eb)](https://karelberka.github.io/protein-pair-compare/)
+[![Status: Beta](https://img.shields.io/badge/Status-Beta-amber)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Pairwise protein comparison across Sequence, 3D Structure (`TM-align`), Zero-Parameter `0p` C$\alpha$ Alignment + SCOPe40 SVA/CRC, Conformal Protein Retrieval (`CPR`), Multi-Backbone pLM + Zero-Shot $\Delta\text{LLR}$ (`ESM-2`, `ESM-C`, `ProstT5`), Opt-in 3D Inverse Folding (`ESM-IF1`), and Enzyme / `CREEP` Catalytic Similarity**, with an interactive **PDBe-KB (ProtVista / Nightingale)-style** sequence & feature viewer synchronized bi-directionally with **PDBe Mol\***.
@@ -37,6 +38,50 @@ Accepts any **UniProt Accession** (AlphaFold DB), **RCSB PDB ID + chain** (`1MBN
    - **Unified HTML report (`report_pdbe_kb_molstar.html`):** PDBe Mol\* 3D superposition bi-directionally synchronized with threshold-colored PDBe-KB sequence & feature viewers along **both Protein A and Protein B** (hover/click sync, **`Color by ΔLLR`**, **`Color by ESM-IF1`**, **0p Cα descriptor cosine** track, **Focus Active Sites**, SVG export).
    - **Standalone sequence widget (`sequence_viewer_pdbe_kb.html`):** zero-CDN self-contained HTML/SVG/JS viewer supporting `reference="A"` or `reference="B"` (also rendered inline in Colab/Jupyter).
    - Lightweight full-atom `py3Dmol` helper for Colab/Jupyter and 300-DPI Matplotlib figures (`comparison_matrices.png`, threshold-colored `comparison_1d_profile.png` & `comparison_1d_profile_B.png`, `batch_similarity_map.png`).
+
+---
+
+## Motivation & Comparison with Existing Tools
+
+Evaluating *why* two proteins share (or lack) biological cross-reactivity, catalysis, or structural homology typically forces researchers to juggle separate web servers and incompatible coordinate files. **protein-pair-compare** integrates sequence, 3D geometry, biophysics-based `0p` Cα alignment, statistical calibration, protein language models, and enzyme annotations into a single reproducible pairwise workflow — with a zero-install browser version alongside a full Python package.
+
+| Tool | Focus | Pairwise Seq + 3D + pLM + Active Site | Client-side Web App | Conformal / SVA Calibration |
+| :--- | :--- | :---: | :---: | :---: |
+| **Foldseek / US-align** | Ultra-fast 3D database search & alignment | 3D only | Server-side | E-value / TM-score |
+| **PDBeFold / PyMOL / Mol\*** | Structure alignment & visualization | Visualization / 3D | Viewer only | No |
+| **AllerCatPro** | Allergenicity risk screening | Allergen rules + 3D | Server-side | Rule-based |
+| **CLEAN / CARE (CREEP)** | Enzyme EC classification & retrieval | Sequence / EC only | CLI / Python | No |
+| **protein-pair-compare** | Integrated pairwise diagnostic report | Yes (unified report + plots) | Yes (100% browser) | Yes (`0p` SCOPe40 SVA + CPR) |
+
+This standalone repository exists rather than a PR to a single upstream tool because it orchestrates seven distinct, loosely coupled analytical layers across two delivery targets (Python CLI/API + static client-side Web App).
+
+## Scientific Scope, Testable Claims & Python vs. Web Matrix
+
+**Testable claims (falsifiable via [`benchmarks/`](./benchmarks/README.md)):**
+1. On structural homologs below 30% sequence identity (`twilight_homologs` in `benchmarks/pairs.json`), `tm_max` (`TM-align`) and `0p` `swrev3d` correctly identify conserved folds (`tm_max ≥ 0.50`, separating them from `non_homologs` `< 0.45`).
+2. Given identical input similarity scores, the Python and TypeScript implementations of Conformal Protein Retrieval (`CPR`) produce identical calibrated probabilities (`max |Δp_calibrated| < 1e-6`).
+3. On the bundled `aa_weight=1.4` SCOPe40 SVA calibration, the compact 73-knot web table stays within `|ΔP(Fold)| < 0.01` of the full CSV table.
+
+| Capability | Python Package / CLI / Colab | Static Web App (`web/`) |
+| :--- | :---: | :---: |
+| `BLOSUM62` NW/SW & FAO/WHO 80-AA / k-mer | Yes | Yes |
+| `TM-align` 3D superposition | C++ `tmtools` | Pure-TS heuristic |
+| `0p` Cα alignment + SCOPe40 SVA | `aa_weight=1.4` & `0.0` (full CSV) | `aa_weight=1.4` (73-knot table) |
+| Conformal calibration (`CPR`) | Empirical CSV or illustrative prior | Empirical CSV upload or illustrative prior |
+| pLM backbones | `ESM-2`, `ESM-C` (pinned), `ProstT5` | `ESM-2` ONNX (`8M`, `35M`, `150M`) |
+| Long sequences (`>1022 AA`) | Overlapping windowing | **Truncated to first 1022 AA** |
+| Zero-shot `ΔLLR` & `ESM-IF1` | Yes | No |
+| Enzyme EC/Rhea & active-site RMSD | Yes (+ optional `CREEP`) | Yes (UniProt metadata only) |
+| Batch `1 vs. N` screening | Yes | No |
+
+## Limitations, Failure Modes & Unsupported Uses
+
+- **Non-empirical default CPR prior:** Unless you supply an empirical calibration CSV (`--conformal-cal` in CLI or file upload in the web app), CPR reports `is_empirical=False` using an *illustrative parametric sigmoid prior* (`n=400`). Do **not** cite built-in CPR outputs as finite-sample distribution-free guarantees; use `0p` SCOPe40 SVA or a domain-specific empirical CSV instead.
+- **Browser pLM constraints:** Sequences longer than `1022 AA` are truncated in the web worker, and `Xenova/esm2_t6_8M_UR50D` exposes 33-dim MLM `logits_profile` rather than hidden representations (`last_hidden_state`). Both limitations trigger an explicit warning banner in the UI.
+- **Pure-TS `TM-align` parity:** The browser uses a pure-TypeScript fragment-seeded Kabsch/DP alignment rather than C++ `tmtools`. Consult the automated report in [`benchmarks/`](./benchmarks/README.md) for measured MAE and worst-case deviations.
+- **Disordered / multidomain / NMR inputs:** Pairwise rigid superposition degrades on intrinsically disordered regions (low AlphaFold `pLDDT < 50`), hinge-motion multidomain proteins, and multi-model NMR ensembles (only the first model is parsed).
+- **Clinical & regulatory scope:** This tool is an exploratory research utility. FAO/WHO rules, `ΔLLR`, and `0p`/CPR probabilities do **not** replace clinical IgE testing, allergenicity assessment by regulatory bodies, or experimental enzymology.
+- **External API dependency:** Automatic fetching requires live HTTPS access to UniProt, AlphaFold DB, RCSB PDB, and Hugging Face (local `.pdb`/`.cif` files bypass fetching).
 
 ---
 
@@ -182,13 +227,44 @@ result.save_outputs("results/myoglobin_vs_hbb", save_json=True)
 
 ---
 
-## Development & Testing
+## Development, Testing & Benchmarks
 
 ```bash
+# Python core + offline tests + lint
 pip install -e ".[dev]"
 ruff check src tests
 pytest -v -m "not network"
+
+# Live network integration smoke tests & independent benchmark suite
+pytest -v -m network
+python benchmarks/run_validation.py --pairs benchmarks/pairs.json --out benchmarks/out
+
+# Reproducible core CLI container
+docker build -t protein-pair-compare:0.5.1 .
+docker run --rm protein-pair-compare:0.5.1 --help
+
+# Static web offline tests + build
+cd web
+npm ci
+npm run test:unit
+npm run build
 ```
+
+See [`benchmarks/README.md`](benchmarks/README.md) for pre-specified evaluation criteria and cross-implementation parity checks.
+
+## Contributors
+
+- **Karel Berka** (Palacký University Olomouc, Department of Physical Chemistry) — lead author, architecture, statistical/structural methods, and maintainer (`karel.berka@upol.cz`).
+- **Natálie Housková** (Program Badatel, Palacký University Olomouc) — student researcher, allergen cross-reactivity benchmark design, biological curation, and validation.
+
+Contributions (including AI-assisted PRs) are welcome — please review [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`SECURITY.md`](SECURITY.md).
+
+## Project Status, Maintenance & Deprecation Policy
+
+- **Status:** **Beta (`0.5.1`)** — core sequence, `TM-align`, `0p`, and CPR modules are tested in cross-platform CI (`ubuntu`, `windows`, `macos`) and weekly live benchmark runs. Optional heavy extras (`[plm]`, `[inverse-folding]`, `CREEP`) are tested offline via mocks; see [`CHANGELOG.md`](CHANGELOG.md) for release history.
+- **Maintenance:** Bug reports, dependency updates, and security issues are triaged by the maintainer (`karel.berka@upol.cz`) via GitHub Issues. Pinned HuggingFace commit SHAs prevent silent upstream changes for remote-code models.
+- **Deprecation criteria:** If active maintenance stops for more than 12 months without a successor, or if required upstream APIs (AlphaFold DB / UniProt / RCSB) undergo breaking removals, the repository will be explicitly marked `Deprecated / Archived` in `README.md`, with a final tagged release preserving offline `.pdb`/`.cif` analysis and the container image.
+- **Archiving:** Create a GitHub Release for each tag (e.g., `v0.5.1`) and enable Zenodo GitHub integration to mint a persistent archival DOI.
 
 ## Method References
 

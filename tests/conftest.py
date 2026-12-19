@@ -201,7 +201,7 @@ def mock_esm_env(monkeypatch: pytest.MonkeyPatch):
     fake_nn.Linear = FakeLinear
     fake_torch.nn = fake_nn
 
-    state: dict = {"calls": 0, "loaded_models": [], "hf_downloads": []}
+    state: dict = {"calls": 0, "loaded_models": [], "hf_downloads": [], "hf_download_kwargs": []}
 
     class FakeTokenizer:
         mask_token_id = mask_tok
@@ -317,6 +317,7 @@ def mock_esm_env(monkeypatch: pytest.MonkeyPatch):
 
     def _fake_hf_download(repo_id: str, filename: str, **kwargs) -> str:
         state["hf_downloads"].append((repo_id, filename))
+        state["hf_download_kwargs"].append((repo_id, filename, kwargs))
         return f"mock://{repo_id}/{filename}"
 
     fake_hf.hf_hub_download = _fake_hf_download

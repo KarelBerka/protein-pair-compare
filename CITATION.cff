@@ -6,9 +6,12 @@ authors:
   - family-names: "Berka"
     given-names: "Karel"
     affiliation: "Palacký University Olomouc"
+  - family-names: "Housková"
+    given-names: "Natálie"
+    affiliation: "Palacký University Olomouc (Program Badatel)"
 license: MIT
-version: "0.5.0"
-date-released: "2026-12-13"
+version: "0.5.1"
+date-released: "2026-12-19"
 repository-code: "https://github.com/KarelBerka/protein-pair-compare"
 keywords:
   - bioinformatics

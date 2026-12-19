@@ -821,6 +821,8 @@ def compare_proteins(
     conformal_alpha: float = 0.10,
     conformal_delta: float = 0.10,
     conformal_calibration_path: str | Path | None = None,
+    trust_remote_code: bool | None = None,
+    plm_revision: str | None = None,
     compute_annotations_a: bool = True,
     compute_annotations_b: bool = True,
     cache_dir: str | Path = "structures_cache",
@@ -862,6 +864,8 @@ def compare_proteins(
         conformal_alpha=conformal_alpha,
         conformal_delta=conformal_delta,
         conformal_calibration_path=conformal_calibration_path,
+        trust_remote_code=trust_remote_code,
+        plm_revision=plm_revision,
     )
 
 
@@ -887,6 +891,8 @@ def compare_loaded_proteins(
     conformal_alpha: float = 0.10,
     conformal_delta: float = 0.10,
     conformal_calibration_path: str | Path | None = None,
+    trust_remote_code: bool | None = None,
+    plm_revision: str | None = None,
 ) -> ComparisonResult:
     """Run comparison layers on already-loaded protein dictionaries."""
     region_set = parse_residue_ranges(highlight_regions_a)
@@ -932,6 +938,8 @@ def compare_loaded_proteins(
             regions_label=regions_label,
             seq_res=seq_res,
             zs_mode=zs_mode,
+            trust_remote_code=trust_remote_code,
+            revision=plm_revision,
         )
         if run_plm
         else None
@@ -1004,6 +1012,8 @@ def batch_compare(
     conformal_alpha: float = 0.10,
     conformal_delta: float = 0.10,
     conformal_calibration_path: str | Path | None = None,
+    trust_remote_code: bool | None = None,
+    plm_revision: str | None = None,
     cache_dir: str | Path = "structures_cache",
     save_reports_dir: str | Path | None = None,
 ) -> tuple[pd.DataFrame, list[ComparisonResult]]:
@@ -1054,6 +1064,8 @@ def batch_compare(
             conformal_alpha=conformal_alpha,
             conformal_delta=conformal_delta,
             conformal_calibration_path=conformal_calibration_path,
+            trust_remote_code=trust_remote_code,
+            plm_revision=plm_revision,
         )
         results.append(res)
 

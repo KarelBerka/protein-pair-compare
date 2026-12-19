@@ -124,6 +124,11 @@
                 <option id="opt-off" value="off">Disabled (Sequence + 3D structure only)</option>
               </select>
             </label>
+            <label id="conformal-cal-field" class="file-label">
+              <span id="label-conformal-cal">Optional empirical CPR calibration CSV (score,label)</span>
+              <input id="conformal-cal-file" type="file" accept=".csv,.tsv,.txt" />
+              <span id="conformal-cal-name" class="file-status">Default illustrative prior (non-empirical, n=400)</span>
+            </label>
             <label class="checkbox-label">
               <input id="trim-signal" type="checkbox" checked />
               <span id="label-trim-signal">Trim UniProt signal peptide (mature chain numbering)</span>
@@ -149,6 +154,7 @@
       </section>
 
       <div id="results-root" class="main-stack" hidden>
+        <div id="limitations-banner" class="limitations-banner" role="status" hidden></div>
         <section class="card">
           <h2 id="sec-info-heading">2. Loaded Structures &amp; Interpretation</h2>
           <div id="protein-info-grid" class="info-grid"></div>
@@ -264,6 +270,13 @@
           </div>
         </section>
       </div>
+
+      <section class="card">
+        <details id="limits-details" class="refs-details">
+          <summary id="limits-heading" class="refs-summary">Scope &amp; Known Limitations (Web vs. Python)</summary>
+          <div id="limits-body" class="refs-body"></div>
+        </details>
+      </section>
 
       <section class="card">
         <details id="refs-details" class="refs-details">

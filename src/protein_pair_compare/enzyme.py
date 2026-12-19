@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 
 CREEP_HF_REPO = "jsunn-y/CARE_pretrained"
+CREEP_HF_REVISION = "9b064838bd6cace90d08b08c05311ccb52cf3e03"
 CREEP_BASE_PROTT5 = "Rostlab/prot_t5_xl_half_uniref50-enc"
 CREEP_VALID_SPLITS = ("easy_split", "medium_split", "hard_split")
 
@@ -126,10 +127,12 @@ def get_creep_model(split: str = "easy_split") -> tuple[Any, Any, Any, str]:
         prot_ckpt = hf_hub_download(
             repo_id=CREEP_HF_REPO,
             filename=f"task2_baselines/CREEP/output/{split}/protein_model.pth",
+            revision=CREEP_HF_REVISION,
         )
         proj_ckpt = hf_hub_download(
             repo_id=CREEP_HF_REPO,
             filename=f"task2_baselines/CREEP/output/{split}/protein2latent_model.pth",
+            revision=CREEP_HF_REVISION,
         )
 
         tokenizer = T5Tokenizer.from_pretrained(CREEP_BASE_PROTT5, do_lower_case=False)

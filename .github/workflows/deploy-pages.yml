@@ -33,6 +33,10 @@ jobs:
         working-directory: web
         run: npm ci
 
+      - name: Run offline TypeScript unit tests
+        working-directory: web
+        run: npm run test:unit
+
       - name: Build static web
         working-directory: web
         run: npm run build

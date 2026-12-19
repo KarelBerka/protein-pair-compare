@@ -13,6 +13,7 @@ from protein_pair_compare.conformal import (
 )
 from protein_pair_compare.enzyme import (
     CREEP_HF_REPO,
+    CREEP_HF_REVISION,
     CREEP_VALID_SPLITS,
     clear_creep_caches,
     compare_ec_hierarchy,
@@ -38,6 +39,7 @@ from protein_pair_compare.pipeline import (
 from protein_pair_compare.plm import (
     DEFAULT_PLM_MODEL,
     PLM_MODEL_ALIASES,
+    PLM_MODEL_REVISIONS,
     clear_plm_caches,
     compute_eba_matrix,
     compute_plm_layer,
@@ -96,16 +98,18 @@ from protein_pair_compare.zerop import (
     polymer_null_moments,
 )
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 
 __all__ = [
     "__version__",
     "CREEP_HF_REPO",
+    "CREEP_HF_REVISION",
     "CREEP_VALID_SPLITS",
     "DEFAULT_PLM_MODEL",
     "ESM_IF1_MODEL_NAME",
     "METHOD_REFERENCES",
     "PLM_MODEL_ALIASES",
+    "PLM_MODEL_REVISIONS",
     "VALID_CONFORMAL_METRICS",
     "ZEROP_AA_WEIGHT_PRIMARY",
     "ZEROP_DIM",

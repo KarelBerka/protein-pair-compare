@@ -1,0 +1,114 @@
+[
+  {
+    "id": "globin_hba_hbb",
+    "category": "twilight_homologs",
+    "protein_a": "P69905",
+    "protein_b": "P68871",
+    "notes": "Human hemoglobin alpha vs beta subunits (~43% identity, classic globin fold)"
+  },
+  {
+    "id": "globin_mb_hbb",
+    "category": "twilight_homologs",
+    "protein_a": "P02144",
+    "protein_b": "P68871",
+    "notes": "Human myoglobin vs hemoglobin beta (~25% identity, same globin fold)"
+  },
+  {
+    "id": "globin_mb_leghem",
+    "category": "twilight_homologs",
+    "protein_a": "P02144",
+    "protein_b": "P02236",
+    "notes": "Human myoglobin vs soybean leghemoglobin A (very remote globin homology)"
+  },
+  {
+    "id": "gfp_dsred_distant",
+    "category": "twilight_homologs",
+    "protein_a": "P42212",
+    "protein_b": "Q9U6Y8",
+    "notes": "Aequorea GFP vs Discosoma DsRed (beta-barrel fluorescent proteins, low seq identity)"
+  },
+  {
+    "id": "tim_human_yeast",
+    "category": "high_homology",
+    "protein_a": "P60174",
+    "protein_b": "P00942",
+    "notes": "Human vs yeast triosephosphate isomerase (conserved TIM barrel)"
+  },
+  {
+    "id": "ubq_human_yeast",
+    "category": "high_homology",
+    "protein_a": "P0CG47",
+    "protein_b": "P0CG63",
+    "notes": "Human vs yeast polyubiquitin / ubiquitin ortholog comparison"
+  },
+  {
+    "id": "cyto_c_human_horse",
+    "category": "high_homology",
+    "protein_a": "P99999",
+    "protein_b": "P00004",
+    "notes": "Human vs horse cytochrome c (~88% identity)"
+  },
+  {
+    "id": "ca_isoforms",
+    "category": "high_homology",
+    "protein_a": "P00918",
+    "protein_b": "P00915",
+    "notes": "Human carbonic anhydrase II vs I (~60% identity, EC 4.2.1.1)"
+  },
+  {
+    "id": "neg_mb_ubq",
+    "category": "non_homologs",
+    "protein_a": "P02144",
+    "protein_b": "P0CG47",
+    "notes": "Human myoglobin (all-alpha) vs ubiquitin (beta-grasp)"
+  },
+  {
+    "id": "neg_gfp_lyz",
+    "category": "non_homologs",
+    "protein_a": "P42212",
+    "protein_b": "P61626",
+    "notes": "GFP (beta-barrel) vs human lysozyme C (alpha+beta)"
+  },
+  {
+    "id": "neg_ca2_ins",
+    "category": "non_homologs",
+    "protein_a": "P00918",
+    "protein_b": "P01308",
+    "notes": "Human carbonic anhydrase II vs insulin"
+  },
+  {
+    "id": "neg_tim_cytc",
+    "category": "non_homologs",
+    "protein_a": "P60174",
+    "protein_b": "P99999",
+    "notes": "Human TIM barrel vs cytochrome c"
+  },
+  {
+    "id": "enz_ldha_ldhb",
+    "category": "enzymes_and_long",
+    "protein_a": "P00338",
+    "protein_b": "P07195",
+    "notes": "Human LDH-A vs LDH-B (same EC 1.1.1.27, L4/4)"
+  },
+  {
+    "id": "enz_trypsin_elastase",
+    "category": "enzymes_and_long",
+    "protein_a": "P00760",
+    "protein_b": "P00772",
+    "notes": "Bovine trypsin vs porcine pancreatic elastase (EC 3.4.21.4 vs 3.4.21.36, L3/4)"
+  },
+  {
+    "id": "enz_diff_class",
+    "category": "enzymes_and_long",
+    "protein_a": "P00338",
+    "protein_b": "P60174",
+    "notes": "Human LDH-A (EC 1.1.1.27) vs TIM (EC 5.3.1.1), different top class (L0/4)"
+  },
+  {
+    "id": "long_egfr_erbb2",
+    "category": "enzymes_and_long",
+    "protein_a": "P00533",
+    "protein_b": "P04626",
+    "notes": "Human EGFR (1210 AA) vs HER2/ERBB2 (1255 AA), tests >1022 AA boundary"
+  }
+]

@@ -1,5 +1,5 @@
 import "./styles.css";
-import { computeConformalLayer } from "./bio/conformal";
+import { computeConformalLayer, parseCalibrationCsv } from "./bio/conformal";
 import { computeEnzymeLayer } from "./bio/enzyme";
 import { extractStructureMetadata, loadProtein } from "./bio/fetchProtein";
 import { computePlmLayerFromEmbeddings } from "./bio/plm";
@@ -7,6 +7,7 @@ import { computeSequenceLayer, parseResidueRanges } from "./bio/sequence";
 import { computeStructureLayer } from "./bio/structure";
 import { computeZeropLayer } from "./bio/zerop";
 import type {
+  ConformalCalibrationData,
   ConformalLayerResult,
   EnzymeLayerResult,
   MotifRow,
@@ -78,6 +79,9 @@ const protBFileName = el<HTMLSpanElement>("prot-b-file-name");
 const modeEpitopeInput = el<HTMLInputElement>("mode-epitope");
 const modeEnzymeInput = el<HTMLInputElement>("mode-enzyme");
 const modeZeropInput = el<HTMLInputElement>("mode-zerop");
+const conformalCalField = el<HTMLLabelElement>("conformal-cal-field");
+const conformalCalFileInput = el<HTMLInputElement>("conformal-cal-file");
+const conformalCalName = el<HTMLSpanElement>("conformal-cal-name");
 const epitopesField = el<HTMLLabelElement>("epitopes-field");
 const epitopesInput = el<HTMLInputElement>("epitopes-a");
 const motifWindowInput = el<HTMLInputElement>("motif-window");
@@ -92,6 +96,7 @@ const progressFill = el<HTMLDivElement>("progress-fill");
 const errorBox = el<HTMLDivElement>("error-box");
 
 const resultsRoot = el<HTMLDivElement>("results-root");
+const limitationsBanner = el<HTMLDivElement>("limitations-banner");
 const infoGrid = el<HTMLDivElement>("protein-info-grid");
 const interpBanner = el<HTMLDivElement>("interpretation-banner");
 const kpiGrid = el<HTMLDivElement>("kpi-grid");
@@ -129,6 +134,7 @@ const metricBubble = el<HTMLDivElement>("metric-bubble");
 let currentLang: Lang = detectInitialLang();
 let uploadedA: UploadedStruct | null = null;
 let uploadedB: UploadedStruct | null = null;
+let uploadedConformalCal: ConformalCalibrationData | null = null;
 let activePresetId: string | null = LOCALIZED_PRESETS[0].id;
 let activeRunId = 0;
 let lastStatusState: StatusState = { kind: "none" };
@@ -176,6 +182,34 @@ function isZeropMode(): boolean {
 
 function syncModeFieldVisibility(): void {
   epitopesField.hidden = !isEpitopeMode();
+  conformalCalField.hidden = !isZeropMode();
+}
+
+function updateLimitationsBanner(
+  protA: ProteinData,
+  protB: ProteinData,
+  plmRes: PlmLayerResult | null,
+  conformalRes: ConformalLayerResult | null,
+  modelNameUsed: string,
+): void {
+  const tr = t();
+  const warnings: string[] = [];
+  if (modelNameUsed !== "off" && (protA.seq.length > 1022 || protB.seq.length > 1022)) {
+    warnings.push(tr.limWarnTruncate(protA.seq.length, protB.seq.length));
+  }
+  if (plmRes && plmRes.embeddingKind === "logits_profile") {
+    warnings.push(tr.limWarnLogits(plmRes.embeddingDim));
+  }
+  if (isZeropMode() && conformalRes && !conformalRes.isEmpirical) {
+    warnings.push(tr.limWarnPrior);
+  }
+  if (warnings.length === 0) {
+    limitationsBanner.hidden = true;
+    limitationsBanner.innerHTML = "";
+  } else {
+    limitationsBanner.hidden = false;
+    limitationsBanner.innerHTML = `<ul>${warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul>`;
+  }
 }
 
 function t() {
@@ -571,6 +605,9 @@ function renderSummaryAndKpis(
     <div class="interp-badge">${escapeHtml(interp.badge)}</div>
     <div>${escapeHtml(interp.text)}</div>
   `;
+  if (lastState) {
+    updateLimitationsBanner(lastState.protA, lastState.protB, plmRes, activeConformalRes, lastState.modelNameUsed);
+  }
 
   const seqSub = includeEpitope
     ? tr.kpiSeqSub(seqRes.fao80.max80aaIdentityPct, seqRes.fao80.faoWho80aaPositive)
@@ -927,6 +964,15 @@ function applyLanguage(nextLang: Lang): void {
   downloadProfileBBtn.textContent = tr.downloadProfileBBtn;
   thresholdLegend.innerHTML = tr.thresholdLegendHtml;
 
+  el("limits-heading").textContent = tr.limitsHeading;
+  el("limits-body").innerHTML = tr.limitsHtml;
+  el("label-conformal-cal").textContent = tr.conformalCalLabel;
+  if (uploadedConformalCal) {
+    const fname = conformalCalFileInput.files?.[0]?.name ?? "calibration.csv";
+    conformalCalName.textContent = tr.conformalCalLoaded(fname, uploadedConformalCal.scores.length);
+  } else {
+    conformalCalName.textContent = tr.conformalCalNone;
+  }
   el("refs-heading").textContent = tr.refsHeading;
   el("refs-body").innerHTML = tr.refsHtml;
   el("footer-text").innerHTML = tr.footerHtml;
@@ -1033,7 +1079,7 @@ async function runComparison(): Promise<void> {
     const structRes = computeStructureLayer(protA, protB, epitopeSetA);
     const enzymeRes = computeEnzymeLayer(protA, protB, structRes);
     const zeropRes = computeZeropLayer(protA, protB);
-    const conformalRes = computeConformalLayer(seqRes, structRes, null, "tm_max", 0.1);
+    const conformalRes = computeConformalLayer(seqRes, structRes, null, "tm_max", 0.1, uploadedConformalCal);
     const activeSiteSetA = enzymeRes.activeSiteResnumsA;
     const effEpi = isEpitopeMode() ? epitopeSetA : new Set<number>();
     const effAct = isEnzymeMode() ? activeSiteSetA : new Set<number>();
@@ -1044,6 +1090,7 @@ async function runComparison(): Promise<void> {
     resultsRoot.hidden = false;
     renderProteinInfo(protA, protB);
     const summaryRows = renderSummaryAndKpis(seqRes, structRes, null, enzymeRes, zeropRes, conformalRes);
+    updateLimitationsBanner(protA, protB, null, isZeropMode() ? conformalRes : null, modelName);
 
     lastState = {
       protA,
@@ -1260,6 +1307,26 @@ toggleMotif.addEventListener("change", () => {
       showMotif: toggleMotif.checked,
       activeMotif: lastState.activeMotif,
     });
+  }
+});
+
+conformalCalFileInput.addEventListener("change", async () => {
+  const file = conformalCalFileInput.files?.[0];
+  if (!file) {
+    uploadedConformalCal = null;
+    conformalCalName.textContent = t().conformalCalNone;
+    return;
+  }
+  try {
+    const text = await file.text();
+    uploadedConformalCal = parseCalibrationCsv(text, file.name);
+    conformalCalName.textContent = t().conformalCalLoaded(file.name, uploadedConformalCal.scores.length);
+    clearError();
+  } catch (err) {
+    uploadedConformalCal = null;
+    conformalCalFileInput.value = "";
+    conformalCalName.textContent = t().conformalCalNone;
+    showError(err instanceof Error ? err.message : String(err));
   }
 });
 

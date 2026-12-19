@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from protein_pair_compare.plm import (
+    PLM_MODEL_REVISIONS,
     clear_plm_caches,
     compute_eba_matrix,
     compute_plm_layer,
@@ -162,9 +163,18 @@ def test_multi_backbone_esmc_and_prostt5_and_zero_shot_modes(helix_pair_pdbs, mo
     assert plm_esmc["model_family"] == "esmc"
     assert plm_esmc["model_name"] == "Synthyra/ESMplusplus_small"
     assert any(
-        kind == "mlm" and "ESMplusplus_small" in name and kwargs.get("trust_remote_code") is True
+        kind == "mlm"
+        and "ESMplusplus_small" in name
+        and kwargs.get("trust_remote_code") is True
+        and kwargs.get("revision") == PLM_MODEL_REVISIONS["Synthyra/ESMplusplus_small"]
         for kind, name, kwargs in mock_esm_env["loaded_models"]
     )
+    # Unpinned custom ESM-C repo must refuse execution unless trust_remote_code=True
+    clear_plm_caches()
+    with pytest.raises(ValueError, match="unpinned remote code"):
+        get_plm_model("custom/my-esmc-model")
+    with pytest.raises(ValueError, match="trust_remote_code=False"):
+        get_plm_model("esmc-300m", trust_remote_code=False)
     assert plm_esmc["zero_shot"] is not None
     assert plm_esmc["zero_shot"]["mode"] == "masked-marginal"
     # Identical aligned sites must score exactly 0.0
