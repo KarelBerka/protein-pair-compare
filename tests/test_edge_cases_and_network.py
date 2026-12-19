@@ -44,11 +44,24 @@ def _write_pdb_with_resnums(path: Path, resnums: list[int], seq: str, bfactor: f
         r3 = aa3.get(aa, "ALA")
         rec = "HETATM" if aa == "M" and idx == 2 else "ATOM  "
         resname = "MSE" if rec == "HETATM" else r3
-        lines.append(
-            f"{rec}{serial:5d}  CA  {resname:>3s} A{rn:4d}    "
-            f"{x:8.3f}{y:8.3f}{z:8.3f}  1.00{bfactor:6.2f}           C"
-        )
-        serial += 1
+        if rec == "HETATM":
+            # Include N and C backbone atoms so _is_protein_residue accepts incorporated MSE
+            for aname, dx, dy, dz, el in (
+                ("N", -1.2, 0.0, -0.5, "N"),
+                ("CA", 0.0, 0.0, 0.0, "C"),
+                ("C", 1.2, 0.0, 0.5, "C"),
+            ):
+                lines.append(
+                    f"{rec}{serial:5d}  {aname:<3s} {resname:>3s} A{rn:4d}    "
+                    f"{x + dx:8.3f}{y + dy:8.3f}{z + dz:8.3f}  1.00{bfactor:6.2f}          {el:>2s}"
+                )
+                serial += 1
+        else:
+            lines.append(
+                f"{rec}{serial:5d}  CA  {resname:>3s} A{rn:4d}    "
+                f"{x:8.3f}{y:8.3f}{z:8.3f}  1.00{bfactor:6.2f}           C"
+            )
+            serial += 1
     lines.append("END")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
