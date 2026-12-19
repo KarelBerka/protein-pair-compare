@@ -509,6 +509,304 @@ async function fetchRcsbStructureText(pdbId: string): Promise<{ text: string; is
 
 const PROTEIN_CACHE = new Map<string, ProteinData>();
 
+export interface StructureHeaderMetadata {
+  name: string | null;
+  organism: string | null;
+}
+
+function cleanHeaderValue(val: string | undefined | null): string | null {
+  if (!val) return null;
+  const trimmed = val.replace(/\s+/g, " ").trim().replace(/;$/, "").trim();
+  if (!trimmed || trimmed === "?" || trimmed === ".") return null;
+  return trimmed;
+}
+
+function parseCifRecords(text: string): {
+  kv: Record<string, string>;
+  loops: Map<string, { columns: string[]; rows: string[][] }>;
+} {
+  const kv: Record<string, string> = {};
+  const loops = new Map<string, { columns: string[]; rows: string[][] }>();
+  const lines = text.split(/\r?\n/);
+
+  const readMultiline = (startIdx: number): { value: string; nextIdx: number } => {
+    const first = lines[startIdx].slice(1);
+    const parts: string[] = [first];
+    let idx = startIdx + 1;
+    while (idx < lines.length && !lines[idx].startsWith(";")) {
+      parts.push(lines[idx]);
+      idx++;
+    }
+    return { value: parts.join(" ").trim(), nextIdx: idx };
+  };
+
+  const targetCategories = new Set([
+    "_entity.",
+    "_entity_poly.",
+    "_entity_src_gen.",
+    "_entity_src_nat.",
+    "_struct.",
+    "_ma_target_ref_db_details.",
+  ]);
+
+  const isTargetTag = (tag: string): boolean => {
+    for (const cat of targetCategories) {
+      if (tag.startsWith(cat)) return true;
+    }
+    return false;
+  };
+
+  let i = 0;
+  while (i < lines.length) {
+    const trimmed = lines[i].trim();
+    if (!trimmed || trimmed.startsWith("#")) {
+      i++;
+      continue;
+    }
+    if (trimmed === "loop_") {
+      const cols: string[] = [];
+      i++;
+      while (i < lines.length && lines[i].trim().startsWith("_")) {
+        cols.push(lines[i].trim());
+        i++;
+      }
+      if (cols.length === 0) continue;
+      if (cols[0].startsWith("_atom_site.")) {
+        break;
+      }
+      const keep = cols.some(isTargetTag);
+      const tokens: string[] = [];
+      while (i < lines.length) {
+        const raw = lines[i];
+        const t = raw.trim();
+        if (!t || t.startsWith("#")) {
+          i++;
+          continue;
+        }
+        if (t.startsWith("_") || t === "loop_" || t.startsWith("data_") || t.startsWith("save_")) {
+          break;
+        }
+        if (raw.startsWith(";")) {
+          const ml = readMultiline(i);
+          if (keep) tokens.push(ml.value);
+          i = ml.nextIdx + 1;
+          continue;
+        }
+        if (keep) {
+          tokens.push(...tokenizeCifLine(t));
+        }
+        i++;
+      }
+      if (keep) {
+        const rows: string[][] = [];
+        for (let off = 0; off + cols.length <= tokens.length; off += cols.length) {
+          rows.push(tokens.slice(off, off + cols.length));
+        }
+        const cat = cols[0].slice(0, cols[0].indexOf(".") + 1);
+        loops.set(cat, { columns: cols, rows });
+      }
+      continue;
+    }
+
+    if (trimmed.startsWith("_")) {
+      if (trimmed.startsWith("_atom_site.")) break;
+      const wsIdx = trimmed.search(/\s/);
+      if (wsIdx === -1) {
+        const tag = trimmed;
+        if (i + 1 < lines.length && lines[i + 1].startsWith(";")) {
+          const ml = readMultiline(i + 1);
+          if (isTargetTag(tag)) kv[tag] = ml.value;
+          i = ml.nextIdx + 1;
+          continue;
+        }
+        if (i + 1 < lines.length) {
+          const nextLine = lines[i + 1].trim();
+          if (nextLine && !nextLine.startsWith("_") && nextLine !== "loop_") {
+            const toks = tokenizeCifLine(nextLine);
+            if (isTargetTag(tag) && toks.length > 0) kv[tag] = toks[0];
+            i += 2;
+            continue;
+          }
+        }
+      } else {
+        const tag = trimmed.slice(0, wsIdx);
+        if (isTargetTag(tag)) {
+          const rest = trimmed.slice(wsIdx).trim();
+          const toks = tokenizeCifLine(rest);
+          if (toks.length > 0) kv[tag] = toks[0];
+        }
+      }
+    }
+    i++;
+  }
+
+  return { kv, loops };
+}
+
+function getLoopRows(
+  parsed: ReturnType<typeof parseCifRecords>,
+  category: string,
+): Array<Record<string, string>> {
+  const loop = parsed.loops.get(category);
+  if (loop) {
+    return loop.rows.map((r) => {
+      const obj: Record<string, string> = {};
+      loop.columns.forEach((c, idx) => {
+        obj[c] = r[idx] ?? "";
+      });
+      return obj;
+    });
+  }
+  const single: Record<string, string> = {};
+  let found = false;
+  for (const [k, v] of Object.entries(parsed.kv)) {
+    if (k.startsWith(category)) {
+      single[k] = v;
+      found = true;
+    }
+  }
+  return found ? [single] : [];
+}
+
+export function extractMmcifMetadata(text: string, chainId?: string): StructureHeaderMetadata {
+  const parsed = parseCifRecords(text);
+  const polyRows = getLoopRows(parsed, "_entity_poly.");
+  const entityRows = getLoopRows(parsed, "_entity.");
+  const srcGenRows = getLoopRows(parsed, "_entity_src_gen.");
+  const srcNatRows = getLoopRows(parsed, "_entity_src_nat.");
+  const targetRefRows = getLoopRows(parsed, "_ma_target_ref_db_details.");
+
+  const wantChain = chainId?.trim().toUpperCase();
+  let targetEntityId: string | null = null;
+
+  if (wantChain) {
+    for (const row of polyRows) {
+      const strands = (row["_entity_poly.pdbx_strand_id"] ?? "")
+        .split(",")
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean);
+      if (strands.includes(wantChain)) {
+        targetEntityId = cleanHeaderValue(row["_entity_poly.entity_id"]);
+        break;
+      }
+    }
+  }
+
+  if (!targetEntityId && polyRows.length > 0) {
+    targetEntityId = cleanHeaderValue(polyRows[0]["_entity_poly.entity_id"]);
+  }
+
+  let name: string | null = null;
+  if (targetEntityId) {
+    const match = entityRows.find((r) => cleanHeaderValue(r["_entity.id"]) === targetEntityId);
+    name = cleanHeaderValue(match?.["_entity.pdbx_description"]);
+  }
+  if (!name) {
+    const firstPoly = entityRows.find((r) => cleanHeaderValue(r["_entity.type"])?.toLowerCase() === "polymer");
+    name = cleanHeaderValue(firstPoly?.["_entity.pdbx_description"]);
+  }
+  if (!name) {
+    name = cleanHeaderValue(parsed.kv["_struct.title"]);
+  }
+
+  let organism: string | null = null;
+  const pickOrgFromRows = (rows: Array<Record<string, string>>, idKey: string, orgKey: string): string | null => {
+    if (targetEntityId) {
+      const match = rows.find((r) => cleanHeaderValue(r[idKey]) === targetEntityId);
+      const val = cleanHeaderValue(match?.[orgKey]);
+      if (val) return val;
+    }
+    for (const r of rows) {
+      const val = cleanHeaderValue(r[orgKey]);
+      if (val) return val;
+    }
+    return null;
+  };
+
+  organism =
+    pickOrgFromRows(srcGenRows, "_entity_src_gen.entity_id", "_entity_src_gen.pdbx_gene_src_scientific_name") ??
+    pickOrgFromRows(srcNatRows, "_entity_src_nat.entity_id", "_entity_src_nat.pdbx_organism_scientific") ??
+    pickOrgFromRows(targetRefRows, "_ma_target_ref_db_details.target_entity_id", "_ma_target_ref_db_details.organism_scientific");
+
+  return { name, organism };
+}
+
+function parsePdbKeyValueBlocks(lines: string[], recordPrefix: string): Array<Record<string, string>> {
+  const chunks: string[] = [];
+  for (const line of lines) {
+    if (line.startsWith(recordPrefix)) {
+      chunks.push(line.slice(10, 80).trim());
+    }
+  }
+  if (chunks.length === 0) return [];
+  const joined = chunks.join(" ");
+  const blocks: Array<Record<string, string>> = [];
+  let current: Record<string, string> | null = null;
+
+  for (const part of joined.split(";")) {
+    const seg = part.trim();
+    if (!seg) continue;
+    const colon = seg.indexOf(":");
+    if (colon === -1) continue;
+    const key = seg.slice(0, colon).trim().toUpperCase();
+    const val = seg.slice(colon + 1).trim();
+    if (key === "MOL_ID" || !current) {
+      current = {};
+      blocks.push(current);
+    }
+    current[key] = val;
+  }
+  return blocks;
+}
+
+export function extractPdbMetadata(text: string, chainId?: string): StructureHeaderMetadata {
+  const lines = text.split(/\r?\n/);
+  const compndBlocks = parsePdbKeyValueBlocks(lines, "COMPND");
+  const sourceBlocks = parsePdbKeyValueBlocks(lines, "SOURCE");
+  const wantChain = chainId?.trim().toUpperCase();
+
+  let chosenCompnd: Record<string, string> | undefined;
+  if (wantChain) {
+    chosenCompnd = compndBlocks.find((b) =>
+      (b.CHAIN ?? "")
+        .split(",")
+        .map((c) => c.trim().toUpperCase())
+        .includes(wantChain),
+    );
+  }
+  if (!chosenCompnd && compndBlocks.length > 0) {
+    chosenCompnd = compndBlocks[0];
+  }
+
+  let name = cleanHeaderValue(chosenCompnd?.MOLECULE);
+  if (!name) {
+    const titleParts = lines
+      .filter((l) => l.startsWith("TITLE"))
+      .map((l) => l.slice(10, 80).trim())
+      .filter(Boolean);
+    if (titleParts.length > 0) {
+      name = cleanHeaderValue(titleParts.join(" "));
+    }
+  }
+
+  const molId = chosenCompnd?.MOL_ID;
+  let chosenSource = molId ? sourceBlocks.find((b) => b.MOL_ID === molId) : undefined;
+  if (!chosenSource && sourceBlocks.length > 0) {
+    chosenSource = sourceBlocks[0];
+  }
+  const organism = cleanHeaderValue(chosenSource?.ORGANISM_SCIENTIFIC);
+
+  return { name, organism };
+}
+
+export function extractStructureMetadata(
+  text: string,
+  isCif: boolean,
+  chainId?: string,
+): StructureHeaderMetadata {
+  return isCif ? extractMmcifMetadata(text, chainId) : extractPdbMetadata(text, chainId);
+}
+
 export async function loadProtein(
   identifier: string,
   label: string,
@@ -519,6 +817,7 @@ export async function loadProtein(
 ): Promise<ProteinData> {
   const trimSignal = options.trimSignal ?? true;
   const ident = identifier.trim();
+  const cleanLabel = label.trim();
   const uploaded = options.uploadedFile ?? null;
 
   if (!uploaded && !ident) {
@@ -530,15 +829,17 @@ export async function loadProtein(
     : `remote:${ident}:trim=${trimSignal}`;
   const cached = PROTEIN_CACHE.get(cacheKey);
   if (cached) {
-    return { ...cached, label: label || cached.label };
+    return { ...cached, label: cleanLabel || cached.fullName || cached.label };
   }
 
   let chainId: string | undefined;
   let source = "";
   let structText = "";
   let isCif = false;
+  let isUniprot = false;
+  let uniprotAcc = "";
   let meta: UniprotMeta = {
-    fullName: label || ident,
+    fullName: "",
     organism: "N/A",
     precursorLen: null,
     signalEnd: null,
@@ -567,6 +868,8 @@ export async function loadProtein(
   } else {
     const [rawAcc, ch] = ident.split(":", 2);
     const acc = rawAcc.toUpperCase();
+    uniprotAcc = acc;
+    isUniprot = true;
     chainId = ch;
     meta = await fetchUniprotMetadata(acc);
     try {
@@ -592,6 +895,19 @@ export async function loadProtein(
   }
 
   const parsed = isCif ? parseMmcifText(structText, chainId) : parsePdbText(structText, chainId);
+  const fileMeta = extractStructureMetadata(structText, isCif, parsed.chainId);
+
+  if (isUniprot) {
+    if (!meta.fullName || meta.fullName.toUpperCase() === uniprotAcc) {
+      meta.fullName = fileMeta.name || meta.fullName || ident;
+    }
+    if (!meta.organism || meta.organism === "Neznámý organismus" || meta.organism === "N/A") {
+      meta.organism = fileMeta.organism || meta.organism || "N/A";
+    }
+  } else {
+    meta.fullName = fileMeta.name || ident || uploaded?.name || "Protein";
+    meta.organism = fileMeta.organism || "N/A";
+  }
   let trimmedSignalLen = 0;
 
   if (
@@ -628,7 +944,7 @@ export async function loadProtein(
 
   const result: ProteinData = {
     id: ident || uploaded?.name || "Protein",
-    label: label || meta.fullName || ident,
+    label: cleanLabel || meta.fullName || ident,
     source,
     fullName: meta.fullName,
     organism: meta.organism,

@@ -405,6 +405,149 @@ def extract_chain_data(
     }
 
 
+def _clean_header_val(val: Any) -> str | None:
+    if val is None:
+        return None
+    s = re.sub(r"\s+", " ", str(val)).strip().rstrip(";").strip()
+    if not s or s in {"?", "."}:
+        return None
+    return s
+
+
+def _extract_structure_header_metadata(
+    struct_path: Path,
+    chain_id: str | None = None,
+) -> tuple[str | None, str | None]:
+    """Extract (protein_name, organism) from mmCIF or PDB header records."""
+    suffix = struct_path.suffix.lower()
+    want_chain = chain_id.strip().upper() if chain_id else None
+
+    if suffix in {".cif", ".mmcif"}:
+        try:
+            from Bio.PDB.MMCIF2Dict import MMCIF2Dict
+
+            mm = MMCIF2Dict(str(struct_path))
+        except Exception:
+            return None, None
+
+        def _as_list(key: str) -> list[str]:
+            val = mm.get(key)
+            if val is None:
+                return []
+            return list(val) if isinstance(val, list) else [str(val)]
+
+        poly_ids = _as_list("_entity_poly.entity_id")
+        poly_strands = _as_list("_entity_poly.pdbx_strand_id")
+        target_eid: str | None = None
+        if want_chain and poly_ids and poly_strands:
+            for eid, strand_str in zip(poly_ids, poly_strands):
+                strands = {s.strip().upper() for s in strand_str.split(",") if s.strip()}
+                if want_chain in strands:
+                    target_eid = _clean_header_val(eid)
+                    break
+        if target_eid is None and poly_ids:
+            target_eid = _clean_header_val(poly_ids[0])
+
+        ent_ids = _as_list("_entity.id")
+        ent_types = _as_list("_entity.type")
+        ent_descs = _as_list("_entity.pdbx_description")
+        name: str | None = None
+        if target_eid and ent_ids and ent_descs:
+            for eid, desc in zip(ent_ids, ent_descs):
+                if _clean_header_val(eid) == target_eid:
+                    name = _clean_header_val(desc)
+                    break
+        if name is None and ent_types and ent_descs:
+            for etype, desc in zip(ent_types, ent_descs):
+                if (_clean_header_val(etype) or "").lower() == "polymer":
+                    name = _clean_header_val(desc)
+                    if name:
+                        break
+        if name is None:
+            titles = _as_list("_struct.title")
+            if titles:
+                name = _clean_header_val(" ".join(titles))
+
+        def _pick_org(id_key: str, org_key: str) -> str | None:
+            ids = _as_list(id_key)
+            orgs = _as_list(org_key)
+            if not orgs:
+                return None
+            if target_eid and ids:
+                for eid, org in zip(ids, orgs):
+                    if _clean_header_val(eid) == target_eid:
+                        cleaned = _clean_header_val(org)
+                        if cleaned:
+                            return cleaned
+            for org in orgs:
+                cleaned = _clean_header_val(org)
+                if cleaned:
+                    return cleaned
+            return None
+
+        organism = (
+            _pick_org("_entity_src_gen.entity_id", "_entity_src_gen.pdbx_gene_src_scientific_name")
+            or _pick_org("_entity_src_nat.entity_id", "_entity_src_nat.pdbx_organism_scientific")
+            or _pick_org("_ma_target_ref_db_details.target_entity_id", "_ma_target_ref_db_details.organism_scientific")
+        )
+        return name, organism
+
+    # PDB header records: COMPND / SOURCE / TITLE
+    try:
+        lines = struct_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except Exception:
+        return None, None
+
+    def _parse_kv_blocks(prefix: str) -> list[dict[str, str]]:
+        chunks = [line[10:80].strip() for line in lines if line.startswith(prefix)]
+        if not chunks:
+            return []
+        blocks: list[dict[str, str]] = []
+        current: dict[str, str] | None = None
+        for seg in " ".join(chunks).split(";"):
+            seg = seg.strip()
+            if not seg or ":" not in seg:
+                continue
+            k, v = seg.split(":", 1)
+            key = k.strip().upper()
+            val = v.strip()
+            if key == "MOL_ID" or current is None:
+                current = {}
+                blocks.append(current)
+            current[key] = val
+        return blocks
+
+    compnd_blocks = _parse_kv_blocks("COMPND")
+    source_blocks = _parse_kv_blocks("SOURCE")
+    chosen_compnd: dict[str, str] | None = None
+    if want_chain:
+        for blk in compnd_blocks:
+            chains = {c.strip().upper() for c in blk.get("CHAIN", "").split(",") if c.strip()}
+            if want_chain in chains:
+                chosen_compnd = blk
+                break
+    if chosen_compnd is None and compnd_blocks:
+        chosen_compnd = compnd_blocks[0]
+
+    name = _clean_header_val(chosen_compnd.get("MOLECULE")) if chosen_compnd else None
+    if name is None:
+        title_parts = [line[10:80].strip() for line in lines if line.startswith("TITLE")]
+        if title_parts:
+            name = _clean_header_val(" ".join(title_parts))
+
+    mol_id = chosen_compnd.get("MOL_ID") if chosen_compnd else None
+    chosen_source: dict[str, str] | None = None
+    if mol_id:
+        for blk in source_blocks:
+            if blk.get("MOL_ID") == mol_id:
+                chosen_source = blk
+                break
+    if chosen_source is None and source_blocks:
+        chosen_source = source_blocks[0]
+    organism = _clean_header_val(chosen_source.get("ORGANISM_SCIENTIFIC")) if chosen_source else None
+    return name, organism
+
+
 def load_protein(
     identifier: str,
     label: str | None = None,
@@ -475,6 +618,21 @@ def load_protein(
         trim_prefix=trim_prefix,
         compute_annotations=compute_annotations,
     )
+
+    is_uniprot = source.startswith("AlphaFold DB") or "fallback for " in source
+    header_name, header_org = _extract_structure_header_metadata(struct_path, chain_data["chain_id"])
+    if is_uniprot:
+        acc_upper = ident.split(":", 1)[0].upper()
+        if not meta.get("full_name") or str(meta["full_name"]).upper() == acc_upper:
+            if header_name:
+                meta["full_name"] = header_name
+        if not meta.get("organism") or meta["organism"] in {"Unknown organism", "N/A"}:
+            if header_org:
+                meta["organism"] = header_org
+    else:
+        meta["full_name"] = header_name or ident
+        if header_org:
+            meta["organism"] = header_org
 
     def _shift_sites(sites: list[dict[str, Any]], offset: int) -> list[dict[str, Any]]:
         shifted = []

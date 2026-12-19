@@ -1,7 +1,7 @@
 import "./styles.css";
 import { computeConformalLayer } from "./bio/conformal";
 import { computeEnzymeLayer } from "./bio/enzyme";
-import { loadProtein } from "./bio/fetchProtein";
+import { extractStructureMetadata, loadProtein } from "./bio/fetchProtein";
 import { computePlmLayerFromEmbeddings } from "./bio/plm";
 import { computeSequenceLayer, parseResidueRanges } from "./bio/sequence";
 import { computeStructureLayer } from "./bio/structure";
@@ -133,6 +133,12 @@ let activePresetId: string | null = LOCALIZED_PRESETS[0].id;
 let activeRunId = 0;
 let lastStatusState: StatusState = { kind: "none" };
 let activeTipTarget: HTMLElement | null = null;
+let userEditedNameA = false;
+let userEditedNameB = false;
+let nameLookupSeqA = 0;
+let nameLookupSeqB = 0;
+let nameDebounceTimerA: number | null = null;
+let nameDebounceTimerB: number | null = null;
 
 let plmWorker: Worker | null = null;
 let viewerCtrl: Viewer3DController | null = null;
@@ -303,6 +309,18 @@ function renderPresets(): void {
       protANameInput.value = preset.proteinAName;
       protBIdInput.value = preset.proteinBId;
       protBNameInput.value = preset.proteinBName;
+      userEditedNameA = false;
+      userEditedNameB = false;
+      nameLookupSeqA++;
+      nameLookupSeqB++;
+      if (nameDebounceTimerA !== null) {
+        window.clearTimeout(nameDebounceTimerA);
+        nameDebounceTimerA = null;
+      }
+      if (nameDebounceTimerB !== null) {
+        window.clearTimeout(nameDebounceTimerB);
+        nameDebounceTimerB = null;
+      }
       epitopesInput.value = preset.epitopesA;
       modeEpitopeInput.checked = preset.epitopeMode;
       modeEnzymeInput.checked = preset.enzymeMode;
@@ -323,7 +341,10 @@ async function handleFileSelect(
   input: HTMLInputElement,
   labelEl: HTMLSpanElement,
   idInput: HTMLInputElement,
+  nameInput: HTMLInputElement,
   assign: (val: UploadedStruct | null) => void,
+  setUserEdited: (val: boolean) => void,
+  bumpSeq: () => void,
 ): Promise<void> {
   const file = input.files?.[0];
   if (!file) {
@@ -331,24 +352,156 @@ async function handleFileSelect(
     labelEl.textContent = t().noFile;
     return;
   }
+  bumpSeq();
   const text = await file.text();
   const sizeKb = Math.round(file.size / 1024);
   assign({ name: file.name, sizeKb, text });
   labelEl.textContent = t().loadedFile(file.name, sizeKb);
+  const baseName = file.name.replace(/\.(pdb|cif|mmcif|ent)$/i, "");
   if (!idInput.value.trim()) {
-    idInput.value = file.name.replace(/\.(pdb|cif|mmcif|ent)$/i, "");
+    idInput.value = baseName;
+  }
+  const lower = file.name.toLowerCase();
+  const isCif = lower.endsWith(".cif") || lower.endsWith(".mmcif");
+  const identVal = idInput.value.trim();
+  const chainId = identVal.includes(":") ? identVal.split(":", 2)[1].trim() || undefined : undefined;
+  const fileMeta = extractStructureMetadata(text, isCif, chainId);
+  nameInput.value = fileMeta.name || baseName;
+  nameInput.placeholder = t().namePlaceholder;
+  setUserEdited(false);
+}
+
+function isRemoteProteinId(ident: string): boolean {
+  const s = ident.trim();
+  return (
+    /^[0-9][A-Za-z0-9]{3}(:[A-Za-z0-9]+)?$/.test(s) ||
+    /^[A-Za-z0-9]{6,10}(:[A-Za-z0-9]+)?$/.test(s)
+  );
+}
+
+async function autoResolveProteinName(slot: "A" | "B"): Promise<void> {
+  const idInput = slot === "A" ? protAIdInput : protBIdInput;
+  const nameInput = slot === "A" ? protANameInput : protBNameInput;
+  const uploaded = slot === "A" ? uploadedA : uploadedB;
+  if (uploaded) return;
+
+  const ident = idInput.value.trim();
+  if (!isRemoteProteinId(ident)) {
+    nameInput.placeholder = t().namePlaceholder;
+    return;
+  }
+
+  const seq = slot === "A" ? ++nameLookupSeqA : ++nameLookupSeqB;
+  nameInput.placeholder = t().nameLoadingPlaceholder;
+  try {
+    const prot = await loadProtein(ident, "", { trimSignal: trimSignalInput.checked });
+    const isLatest = slot === "A" ? seq === nameLookupSeqA : seq === nameLookupSeqB;
+    const isUserEdited = slot === "A" ? userEditedNameA : userEditedNameB;
+    if (isLatest && !isUserEdited && idInput.value.trim() === ident) {
+      nameInput.value = prot.fullName;
+    }
+  } catch {
+    // Keep silent while typing; full errors are reported when running the comparison.
+  } finally {
+    const isLatest = slot === "A" ? seq === nameLookupSeqA : seq === nameLookupSeqB;
+    if (isLatest) {
+      nameInput.placeholder = t().namePlaceholder;
+    }
   }
 }
 
+function onProteinIdInput(slot: "A" | "B", immediate: boolean): void {
+  const nameInput = slot === "A" ? protANameInput : protBNameInput;
+  if (activePresetId !== null) {
+    activePresetId = null;
+    renderPresets();
+  }
+  if (slot === "A") {
+    if (uploadedA) {
+      uploadedA = null;
+      protAFileInput.value = "";
+      protAFileName.textContent = t().noFile;
+    }
+    userEditedNameA = false;
+    nameLookupSeqA++;
+    if (nameDebounceTimerA !== null) {
+      window.clearTimeout(nameDebounceTimerA);
+      nameDebounceTimerA = null;
+    }
+  } else {
+    if (uploadedB) {
+      uploadedB = null;
+      protBFileInput.value = "";
+      protBFileName.textContent = t().noFile;
+    }
+    userEditedNameB = false;
+    nameLookupSeqB++;
+    if (nameDebounceTimerB !== null) {
+      window.clearTimeout(nameDebounceTimerB);
+      nameDebounceTimerB = null;
+    }
+  }
+
+  nameInput.value = "";
+
+  if (immediate) {
+    void autoResolveProteinName(slot);
+  } else {
+    const timer = window.setTimeout(() => {
+      if (slot === "A") nameDebounceTimerA = null;
+      else nameDebounceTimerB = null;
+      void autoResolveProteinName(slot);
+    }, 500);
+    if (slot === "A") nameDebounceTimerA = timer;
+    else nameDebounceTimerB = timer;
+  }
+}
+
+protANameInput.addEventListener("input", () => {
+  userEditedNameA = protANameInput.value.trim().length > 0;
+});
+protBNameInput.addEventListener("input", () => {
+  userEditedNameB = protBNameInput.value.trim().length > 0;
+});
+
+protAIdInput.addEventListener("input", () => onProteinIdInput("A", false));
+protAIdInput.addEventListener("change", () => onProteinIdInput("A", true));
+protBIdInput.addEventListener("input", () => onProteinIdInput("B", false));
+protBIdInput.addEventListener("change", () => onProteinIdInput("B", true));
+
 protAFileInput.addEventListener("change", () =>
-  handleFileSelect(protAFileInput, protAFileName, protAIdInput, (v) => {
-    uploadedA = v;
-  }),
+  handleFileSelect(
+    protAFileInput,
+    protAFileName,
+    protAIdInput,
+    protANameInput,
+    (v) => {
+      uploadedA = v;
+    },
+    (val) => {
+      userEditedNameA = val;
+    },
+    () => {
+      nameLookupSeqA++;
+    },
+  ),
 );
 protBFileInput.addEventListener("change", () =>
-  handleFileSelect(protBFileInput, protBFileName, protBIdInput, (v) => {
-    uploadedB = v;
-  }),
+  handleFileSelect(
+    protBFileInput,
+    protBFileName,
+    protBIdInput,
+    protBNameInput,
+    (v) => {
+      uploadedB = v;
+    },
+    (val) => {
+      userEditedNameB = val;
+    },
+    () => {
+      nameLookupSeqB++;
+    },
+  ),
 );
 
 function meanPlddt(arr: Float64Array): number {
@@ -726,6 +879,8 @@ function applyLanguage(nextLang: Lang): void {
   });
   el("label-prot-a-name").textContent = tr.labelProtAName;
   el("label-prot-b-name").textContent = tr.labelProtBName;
+  protANameInput.placeholder = tr.namePlaceholder;
+  protBNameInput.placeholder = tr.namePlaceholder;
   protAFileName.textContent = uploadedA ? tr.loadedFile(uploadedA.name, uploadedA.sizeKb) : tr.noFile;
   protBFileName.textContent = uploadedB ? tr.loadedFile(uploadedB.name, uploadedB.sizeKb) : tr.noFile;
 
@@ -848,9 +1003,9 @@ async function runComparison(): Promise<void> {
   try {
     const tr = t();
     const protAId = protAIdInput.value.trim();
-    const protAName = protANameInput.value.trim() || protAId;
+    const protAName = protANameInput.value.trim();
     const protBId = protBIdInput.value.trim();
-    const protBName = protBNameInput.value.trim() || protBId;
+    const protBName = protBNameInput.value.trim();
     const trimSignal = trimSignalInput.checked;
     const epitopeSetA = parseResidueRanges(epitopesInput.value);
     const motifWindow = Math.max(4, Math.min(30, parseInt(motifWindowInput.value, 10) || 10));
@@ -862,6 +1017,13 @@ async function runComparison(): Promise<void> {
       loadProtein(protBId, protBName, { trimSignal, uploadedFile: uploadedB }),
     ]);
     if (runId !== activeRunId) return;
+
+    if (!userEditedNameA && !protANameInput.value.trim()) {
+      protANameInput.value = protA.fullName;
+    }
+    if (!userEditedNameB && !protBNameInput.value.trim()) {
+      protBNameInput.value = protB.fullName;
+    }
 
     setStatus(t().statusSeqStruct, 45);
     await new Promise((r) => setTimeout(r, 15));

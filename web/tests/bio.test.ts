@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { AutoModel, AutoTokenizer } from "@huggingface/transformers";
 import { computeConformalLayer, vennAbersPredict } from "../src/bio/conformal";
 import { compareEcHierarchy, computeEnzymeLayer } from "../src/bio/enzyme";
-import { loadProtein } from "../src/bio/fetchProtein";
+import { extractMmcifMetadata, extractPdbMetadata, loadProtein } from "../src/bio/fetchProtein";
 import { computePlmLayerFromEmbeddings, computeEbaMatrix, localPlmAlignment } from "../src/bio/plm";
 import {
   computeSequenceLayer,
@@ -208,6 +208,57 @@ async function runTests() {
   assert.equal(tierEcLevel(1), "mid");
   assert.equal(tierEcLevel(0), "low");
   assert.equal(tierEcLevel(null), "neutral");
+
+  console.log("9. Testing automatic protein name extraction from PDB/mmCIF headers & UniProt...");
+  const samplePdb = [
+    "HEADER    ALLERGEN                                01-JAN-20   1XYZ",
+    "TITLE     CRYSTAL STRUCTURE OF TEST PROTEIN",
+    "COMPND    MOL_ID: 1;",
+    "COMPND   2 MOLECULE: BETA-LACTOGLOBULIN;",
+    "COMPND   3 CHAIN: A, B;",
+    "SOURCE    MOL_ID: 1;",
+    "SOURCE   2 ORGANISM_SCIENTIFIC: BOS TAURUS;",
+  ].join("\n");
+  const pdbMeta = extractPdbMetadata(samplePdb, "A");
+  assert.equal(pdbMeta.name, "BETA-LACTOGLOBULIN");
+  assert.equal(pdbMeta.organism, "BOS TAURUS");
+
+  const titleOnlyPdb = "TITLE     MY FALLBACK PROTEIN\nTITLE    2 COMPLEX\n";
+  assert.equal(extractPdbMetadata(titleOnlyPdb).name, "MY FALLBACK PROTEIN COMPLEX");
+
+  const sampleCif = [
+    "data_TEST",
+    "loop_",
+    "_entity.id",
+    "_entity.type",
+    "_entity.pdbx_description",
+    "1 polymer 'Test hydrolase enzyme'",
+    "2 non-polymer 'WATER'",
+    "loop_",
+    "_entity_poly.entity_id",
+    "_entity_poly.pdbx_strand_id",
+    "1 A,B",
+    "loop_",
+    "_entity_src_nat.entity_id",
+    "_entity_src_nat.pdbx_organism_scientific",
+    "1 'Gallus gallus'",
+    "loop_",
+    "_atom_site.group_PDB",
+  ].join("\n");
+  const cifMeta = extractMmcifMetadata(sampleCif, "B");
+  assert.equal(cifMeta.name, "Test hydrolase enzyme");
+  assert.equal(cifMeta.organism, "Gallus gallus");
+
+  const p2r56 = await loadProtein("2R56:A", "");
+  console.log(`   RCSB 2R56:A -> fullName='${p2r56.fullName}', organism='${p2r56.organism}'`);
+  assert.ok(p2r56.fullName.toLowerCase().includes("beta-lactoglobulin"));
+  assert.equal(p2r56.label, p2r56.fullName);
+  assert.equal(p2r56.organism, "Bos taurus");
+
+  const p00711 = await loadProtein("P00711", "");
+  console.log(`   UniProt P00711 -> fullName='${p00711.fullName}'`);
+  assert.ok(p00711.fullName.toLowerCase().includes("alpha-lactalbumin"));
+  assert.equal(p00711.label, p00711.fullName);
 
   console.log("ALL BIO-CORE TESTS PASSED!");
 }
