@@ -12,8 +12,11 @@ results/
 !docs/*.png
 *.csv
 !src/protein_pair_compare/data/*.csv
+!benchmarks/results.csv
 *.html
 !web/index.html
 *.svg
 web/node_modules/
 web/dist/
+benchmarks/out/
+benchmarks/structures_cache/
