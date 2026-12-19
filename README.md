@@ -250,7 +250,7 @@ npm run test:unit
 npm run build
 ```
 
-See [`benchmarks/README.md`](benchmarks/README.md) for pre-specified evaluation criteria and cross-implementation parity checks.
+See [`benchmarks/README.md`](benchmarks/README.md), [`benchmarks/parity_report.md`](benchmarks/parity_report.md), and [`benchmarks/results.csv`](benchmarks/results.csv) for pre-specified evaluation criteria and measured `v0.5.1` NVIDIA GB10 + Node.js validation/parity results.
 
 ## Contributors
 
