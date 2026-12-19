@@ -440,7 +440,7 @@ def _extract_structure_header_metadata(
         poly_strands = _as_list("_entity_poly.pdbx_strand_id")
         target_eid: str | None = None
         if want_chain and poly_ids and poly_strands:
-            for eid, strand_str in zip(poly_ids, poly_strands):
+            for eid, strand_str in zip(poly_ids, poly_strands, strict=False):
                 strands = {s.strip().upper() for s in strand_str.split(",") if s.strip()}
                 if want_chain in strands:
                     target_eid = _clean_header_val(eid)
@@ -453,12 +453,12 @@ def _extract_structure_header_metadata(
         ent_descs = _as_list("_entity.pdbx_description")
         name: str | None = None
         if target_eid and ent_ids and ent_descs:
-            for eid, desc in zip(ent_ids, ent_descs):
+            for eid, desc in zip(ent_ids, ent_descs, strict=False):
                 if _clean_header_val(eid) == target_eid:
                     name = _clean_header_val(desc)
                     break
         if name is None and ent_types and ent_descs:
-            for etype, desc in zip(ent_types, ent_descs):
+            for etype, desc in zip(ent_types, ent_descs, strict=False):
                 if (_clean_header_val(etype) or "").lower() == "polymer":
                     name = _clean_header_val(desc)
                     if name:
@@ -474,7 +474,7 @@ def _extract_structure_header_metadata(
             if not orgs:
                 return None
             if target_eid and ids:
-                for eid, org in zip(ids, orgs):
+                for eid, org in zip(ids, orgs, strict=False):
                     if _clean_header_val(eid) == target_eid:
                         cleaned = _clean_header_val(org)
                         if cleaned:
