@@ -912,3 +912,132 @@ th {
     grid-template-columns: 1fr;
   }
 }
+
+/* --- App Tabs (Compare / Documentation) --- */
+.app-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  padding: 5px;
+  width: fit-content;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.app-tab-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 7px 16px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.app-tab-btn:hover {
+  background: #f1f5f9;
+  color: var(--text);
+}
+
+.app-tab-btn.active {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.app-tab-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* --- Collapsible Presets Toggle --- */
+.preset-actions {
+  margin-top: 10px;
+  display: flex;
+  justify-content: flex-start;
+}
+
+.preset-toggle-btn {
+  background: #f8fafc;
+  color: var(--primary);
+  border: 1px dashed var(--border);
+  font-weight: 600;
+}
+
+.preset-toggle-btn:hover {
+  background: #eff6ff;
+  border-color: var(--primary);
+}
+
+/* --- Documentation Tab --- */
+.docs-hero h2 {
+  margin-bottom: 6px;
+}
+
+.docs-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.docs-toc a {
+  text-decoration: none;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--primary);
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+
+.docs-toc a:hover {
+  background: #dbeafe;
+}
+
+.docs-section h3 {
+  margin: 0 0 10px;
+  font-size: 1.04rem;
+  color: var(--text);
+}
+
+.docs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+}
+
+.docs-box {
+  background: #f8fafc;
+  border: 1px solid var(--border-soft);
+  border-radius: 9px;
+  padding: 12px 14px;
+}
+
+.docs-box h4 {
+  margin: 0 0 6px;
+  font-size: 0.92rem;
+}
+
+.docs-box ul,
+.docs-refs-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.89rem;
+}
+
+.docs-links {
+  margin: 12px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 0.89rem;
+  font-weight: 600;
+}

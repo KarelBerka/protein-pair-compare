@@ -34,12 +34,25 @@
     </header>
 
     <main class="container main-stack">
+      <nav class="app-tabs" role="tablist" aria-label="Application sections">
+        <button id="tab-btn-compare" type="button" class="app-tab-btn active" role="tab" aria-selected="true" aria-controls="tab-panel-compare">
+          Compare
+        </button>
+        <button id="tab-btn-docs" type="button" class="app-tab-btn" role="tab" aria-selected="false" aria-controls="tab-panel-docs">
+          Documentation
+        </button>
+      </nav>
+
+      <div id="tab-panel-compare" class="main-stack" role="tabpanel" aria-labelledby="tab-btn-compare">
       <section class="card">
         <div class="card-header-row">
           <h2 id="presets-heading">Benchmark Protein Pairs (Allergens &amp; Enzymes)</h2>
           <span id="presets-hint" class="hint">Click to load pair parameters and matching mode switches</span>
         </div>
         <div id="preset-bar" class="preset-grid"></div>
+        <div class="preset-actions">
+          <button id="presets-toggle-btn" type="button" class="btn btn-small preset-toggle-btn" aria-expanded="false">More examples</button>
+        </div>
       </section>
 
       <section class="card">
@@ -118,8 +131,8 @@
             <label>
               <span id="label-plm-model">In-browser pLM model (ESM-2 ONNX)</span>
               <select id="plm-model">
-                <option id="opt-t6" value="Xenova/esm2_t6_8M_UR50D" selected>Xenova/esm2_t6_8M_UR50D (Fast, ~8 MB)</option>
-                <option id="opt-t12" value="Xenova/esm2_t12_35M_UR50D">Xenova/esm2_t12_35M_UR50D (Balanced, ~33 MB)</option>
+                <option id="opt-t6" value="Xenova/esm2_t6_8M_UR50D">Xenova/esm2_t6_8M_UR50D (Fast, ~8 MB)</option>
+                <option id="opt-t12" value="Xenova/esm2_t12_35M_UR50D" selected>Xenova/esm2_t12_35M_UR50D (Recommended, ~33 MB)</option>
                 <option id="opt-t30" value="Xenova/esm2_t30_150M_UR50D">Xenova/esm2_t30_150M_UR50D (High accuracy, ~145 MB – WebGPU)</option>
                 <option id="opt-off" value="off">Disabled (Sequence + 3D structure only)</option>
               </select>
@@ -283,6 +296,11 @@
           <summary id="refs-heading" class="refs-summary">Method &amp; Database References (13 citations)</summary>
           <div id="refs-body" class="refs-body"></div>
         </details>
+      </section>
+      </div>
+
+      <section id="tab-panel-docs" class="main-stack" role="tabpanel" aria-labelledby="tab-btn-docs" hidden>
+        <div id="docs-content" class="main-stack"></div>
       </section>
     </main>
 

@@ -55,9 +55,13 @@ export const I18N = {
     heroSubtitle:
       "Souběžná analýza na třech vrstvách přímo v prohlížeči: BLOSUM62 + pravidla FAO/WHO, 3D superpozice TM-align a ESM-2 + EBA Z-skóre.",
     openColab: "Otevřít v Google Colab ↗",
+    tabCompare: "Porovnání",
+    tabDocs: "Dokumentace",
 
     presetsHeading: "Předpřipravené testovací dvojice (Alergeny & Enzymy)",
     presetsHint: "Kliknutím načtete parametry dvojice i odpovídající přepínače",
+    moreExamples: (n: number) => `Další příklady (+${n})`,
+    lessExamples: "Zobrazit méně příkladů",
 
     inputsHeading: "1. Zadání proteinů a parametrů výpočtu",
     inputsHintHtml:
@@ -83,7 +87,7 @@ export const I18N = {
     labelPlmModel: "pLM model v prohlížeči (ESM-2 ONNX)",
     modelOpts: {
       t6: "Xenova/esm2_t6_8M_UR50D (Rychlý, ~8 MB)",
-      t12: "Xenova/esm2_t12_35M_UR50D (Vyvážený, ~33 MB)",
+      t12: "Xenova/esm2_t12_35M_UR50D (Doporučený, ~33 MB)",
       t30: "Xenova/esm2_t30_150M_UR50D (Přesný, ~145 MB – WebGPU)",
       off: "Vypnuto (jen Sekvence + 3D struktura)",
     },
@@ -499,9 +503,13 @@ export const I18N = {
     heroSubtitle:
       "Concurrent three-layer analysis directly in your browser: BLOSUM62 + FAO/WHO rules, 3D TM-align superposition, and ESM-2 + EBA Z-score.",
     openColab: "Open in Google Colab ↗",
+    tabCompare: "Compare",
+    tabDocs: "Documentation",
 
     presetsHeading: "Benchmark Protein Pairs (Allergens & Enzymes)",
     presetsHint: "Click to load pair parameters and matching mode switches",
+    moreExamples: (n: number) => `More examples (+${n})`,
+    lessExamples: "Show fewer examples",
 
     inputsHeading: "1. Protein Inputs & Parameters",
     inputsHintHtml:
@@ -527,7 +535,7 @@ export const I18N = {
     labelPlmModel: "In-browser pLM model (ESM-2 ONNX)",
     modelOpts: {
       t6: "Xenova/esm2_t6_8M_UR50D (Fast, ~8 MB)",
-      t12: "Xenova/esm2_t12_35M_UR50D (Balanced, ~33 MB)",
+      t12: "Xenova/esm2_t12_35M_UR50D (Recommended, ~33 MB)",
       t30: "Xenova/esm2_t30_150M_UR50D (High accuracy, ~145 MB – WebGPU)",
       off: "Disabled (Sequence + 3D structure only)",
     },

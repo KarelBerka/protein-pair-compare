@@ -27,6 +27,7 @@ import {
   formatSuperposedPdbPair,
   type SummaryRow,
 } from "./ui/export";
+import { renderDocsHtml } from "./ui/docs";
 import { I18N, detectInitialLang, saveLang, type ExplanationKey, type Lang } from "./ui/i18n";
 import { renderSimilarityMatrices, type MatricesController } from "./ui/matrices";
 import { LOCALIZED_PRESETS, getPresetsForLang } from "./ui/presets";
@@ -62,9 +63,15 @@ type StatusState =
 
 const el = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
+const tabBtnCompare = el<HTMLButtonElement>("tab-btn-compare");
+const tabBtnDocs = el<HTMLButtonElement>("tab-btn-docs");
+const tabPanelCompare = el<HTMLDivElement>("tab-panel-compare");
+const tabPanelDocs = el<HTMLElement>("tab-panel-docs");
+const docsContent = el<HTMLDivElement>("docs-content");
 const langCsBtn = el<HTMLButtonElement>("lang-cs-btn");
 const langEnBtn = el<HTMLButtonElement>("lang-en-btn");
 const presetBar = el<HTMLDivElement>("preset-bar");
+const presetsToggleBtn = el<HTMLButtonElement>("presets-toggle-btn");
 const form = el<HTMLFormElement>("compare-form");
 const protAIdInput = el<HTMLInputElement>("prot-a-id");
 const protANameInput = el<HTMLInputElement>("prot-a-name");
@@ -135,6 +142,9 @@ let currentLang: Lang = detectInitialLang();
 let uploadedA: UploadedStruct | null = null;
 let uploadedB: UploadedStruct | null = null;
 let uploadedConformalCal: ConformalCalibrationData | null = null;
+const INITIAL_PRESET_COUNT = 3;
+let showAllPresets = false;
+let activeTab: "compare" | "docs" = window.location.hash === "#docs" ? "docs" : "compare";
 let activePresetId: string | null = LOCALIZED_PRESETS[0].id;
 let activeRunId = 0;
 let lastStatusState: StatusState = { kind: "none" };
@@ -325,10 +335,31 @@ function clearError(): void {
   errorBox.textContent = "";
 }
 
+function renderDocs(): void {
+  docsContent.innerHTML = renderDocsHtml(currentLang);
+}
+
+function setActiveTab(tab: "compare" | "docs", updateHash = true): void {
+  activeTab = tab;
+  const isDocs = tab === "docs";
+  tabBtnCompare.classList.toggle("active", !isDocs);
+  tabBtnDocs.classList.toggle("active", isDocs);
+  tabBtnCompare.setAttribute("aria-selected", String(!isDocs));
+  tabBtnDocs.setAttribute("aria-selected", String(isDocs));
+  tabPanelCompare.hidden = isDocs;
+  tabPanelDocs.hidden = !isDocs;
+  if (updateHash) {
+    window.history.replaceState(null, "", isDocs ? "#docs" : "#compare");
+  }
+}
+
 function renderPresets(): void {
   presetBar.innerHTML = "";
   const presets = getPresetsForLang(currentLang);
-  for (const preset of presets) {
+  const hiddenCount = Math.max(0, presets.length - INITIAL_PRESET_COUNT);
+  const visiblePresets = showAllPresets ? presets : presets.slice(0, INITIAL_PRESET_COUNT);
+
+  for (const preset of visiblePresets) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `preset-btn${preset.id === activePresetId ? " active" : ""}`;
@@ -368,6 +399,14 @@ function renderPresets(): void {
       renderPresets();
     });
     presetBar.appendChild(btn);
+  }
+
+  if (hiddenCount <= 0) {
+    presetsToggleBtn.hidden = true;
+  } else {
+    presetsToggleBtn.hidden = false;
+    presetsToggleBtn.setAttribute("aria-expanded", String(showAllPresets));
+    presetsToggleBtn.textContent = showAllPresets ? t().lessExamples : t().moreExamples(hiddenCount);
   }
 }
 
@@ -995,6 +1034,9 @@ function applyLanguage(nextLang: Lang): void {
     }
   }
   renderPresets();
+  renderDocs();
+  tabBtnCompare.textContent = tr.tabCompare;
+  tabBtnDocs.textContent = tr.tabDocs;
 
   if (lastState) {
     renderProteinInfo(lastState.protA, lastState.protB);
@@ -1026,6 +1068,17 @@ function applyLanguage(nextLang: Lang): void {
     profileBCtrl?.setLang(nextLang);
   }
 }
+
+tabBtnCompare.addEventListener("click", () => setActiveTab("compare"));
+tabBtnDocs.addEventListener("click", () => setActiveTab("docs"));
+presetsToggleBtn.addEventListener("click", () => {
+  showAllPresets = !showAllPresets;
+  renderPresets();
+});
+window.addEventListener("hashchange", () => {
+  if (window.location.hash === "#docs") setActiveTab("docs", false);
+  else if (window.location.hash === "#compare") setActiveTab("compare", false);
+});
 
 langCsBtn.addEventListener("click", () => applyLanguage("cs"));
 langEnBtn.addEventListener("click", () => applyLanguage("en"));
@@ -1357,3 +1410,4 @@ if (currentLang === "cs") {
 }
 syncModeFieldVisibility();
 applyLanguage(currentLang);
+setActiveTab(activeTab, false);
